@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { PonyNode, WebConnection, ConnectionType, CustomStatus } from '../types/pony';
-import { getNormalizedPonySplits, calculateLoveFlowStats, getUserMainPony } from '../utils/calculations';
+import { getNormalizedPonySplits, calculateLoveFlowStats, getUserMainPony, sortPonies } from '../utils/calculations';
 import { 
   Sparkles, 
   Plus, 
@@ -13,7 +13,8 @@ import {
   AlertTriangle,
   LayoutGrid,
   ChevronDown,
-  Check
+  Check,
+  LocateFixed
 } from 'lucide-react';
 import { AdminConfirmModal } from './AdminConfirmModal';
 import { PonyAvatar } from './PonyAvatar';
@@ -174,6 +175,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   centerTrigger = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const { theme, adminSettings } = useSettings();
   const liveFlowAnimationsEnabled = Boolean(adminSettings.allowLiveFlowAnimations);
 
@@ -197,6 +199,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   // Viewport pan & zoom transform
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1 });
   const [targetTransform, setTargetTransform] = useState({ x: 0, y: 0, scale: 1 });
+  const transformRef = useRef(transform);
+  transformRef.current = transform;
   const animationFrameRef = useRef<number | null>(null);
   
   const [isPanning, setIsPanning] = useState(false);
@@ -331,40 +335,57 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   const transformScaleRef = useRef(transform.scale);
   transformScaleRef.current = transform.scale;
 
-  // Smooth animation for transform — automatically stops rAF once settled
+  const getViewportSize = useCallback(() => {
+    const el = containerRef.current || svgRef.current;
+    if (!el) return { width: 0, height: 0 };
+    const rect = el.getBoundingClientRect();
+    return {
+      width: rect.width || containerRef.current?.clientWidth || 0,
+      height: rect.height || containerRef.current?.clientHeight || 0,
+    };
+  }, []);
+
+  // Smooth animation for transform — reads live transformRef so React 18 batching never stalls at frame 1
   useEffect(() => {
     let cancelled = false;
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
+    }
+
     const animate = () => {
       if (cancelled) return;
-      let needsAnotherFrame = false;
-      setTransform(prev => {
-        const dx = targetTransform.x - prev.x;
-        const dy = targetTransform.y - prev.y;
-        const ds = targetTransform.scale - prev.scale;
+      const prev = transformRef.current;
+      const dx = targetTransform.x - prev.x;
+      const dy = targetTransform.y - prev.y;
+      const ds = targetTransform.scale - prev.scale;
 
-        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(ds) < 0.005) {
-          if (prev.x === targetTransform.x && prev.y === targetTransform.y && prev.scale === targetTransform.scale) {
-            return prev;
-          }
-          return targetTransform;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(ds) < 0.005) {
+        if (prev.x !== targetTransform.x || prev.y !== targetTransform.y || prev.scale !== targetTransform.scale) {
+          transformRef.current = targetTransform;
+          setTransform(targetTransform);
         }
-
-        needsAnotherFrame = true;
-        return {
-          x: prev.x + dx * 0.18,
-          y: prev.y + dy * 0.18,
-          scale: prev.scale + ds * 0.18,
-        };
-      });
-      if (needsAnotherFrame && !cancelled) {
-        animationFrameRef.current = requestAnimationFrame(animate);
+        animationFrameRef.current = null;
+        return;
       }
+
+      const next = {
+        x: prev.x + dx * 0.25,
+        y: prev.y + dy * 0.25,
+        scale: prev.scale + ds * 0.25,
+      };
+      transformRef.current = next;
+      setTransform(next);
+      animationFrameRef.current = requestAnimationFrame(animate);
     };
 
     animationFrameRef.current = requestAnimationFrame(animate);
     return () => {
       cancelled = true;
-      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
     };
   }, [targetTransform]);
 
@@ -373,19 +394,20 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     if (selectedPonyId) {
       setSelectedPonyIds(new Set([selectedPonyId]));
       const targetPony = poniesRef.current.find(p => p.id === selectedPonyId);
-      if (targetPony && containerRef.current) {
-        const { clientWidth, clientHeight } = containerRef.current;
-        const scale = transformScaleRef.current;
+      const { width, height } = getViewportSize();
+      if (targetPony && width > 0 && height > 0) {
+        const coords = localDragPositionsRef.current[targetPony.id] || localViewPositionsRef.current[targetPony.id] || { x: targetPony.x, y: targetPony.y };
+        const scale = transformScaleRef.current || 1;
         setTargetTransform({
           scale,
-          x: clientWidth / 2 - targetPony.x * scale,
-          y: clientHeight / 2 - targetPony.y * scale,
+          x: width / 2 - coords.x * scale,
+          y: height / 2 - coords.y * scale,
         });
       }
     } else {
       setSelectedPonyIds(new Set());
     }
-  }, [selectedPonyId, centerTrigger]);
+  }, [selectedPonyId, centerTrigger, getViewportSize]);
 
   // Close context menu on global click
   useEffect(() => {
@@ -400,14 +422,17 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
   // Center view on initial mount only
   const handleResetView = useCallback(() => {
-    if (!containerRef.current) return;
-    const { clientWidth, clientHeight } = containerRef.current;
-    setTransform({
-      x: clientWidth / 2 - 450,
-      y: clientHeight / 2 - 300,
+    const { width, height } = getViewportSize();
+    if (width <= 0 || height <= 0) return;
+    const next = {
+      x: width / 2 - 450,
+      y: height / 2 - 300,
       scale: 0.95,
-    });
-  }, []);
+    };
+    transformRef.current = next;
+    setTransform(next);
+    setTargetTransform(next);
+  }, [getViewportSize]);
 
   useEffect(() => {
     handleResetView();
@@ -444,11 +469,11 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     if (isHoveringMap) {
       document.body.style.overflow = 'hidden';
     } else {
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = '';
     }
 
     return () => {
-      document.body.style.overflow = 'auto';
+      document.body.style.overflow = '';
     };
   }, [isHoveringMap]);
 
@@ -475,6 +500,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           y: e.clientY - panStart.y,
           scale: transform.scale,
         };
+        transformRef.current = nextTransform;
         setTransform(nextTransform);
         setTargetTransform(nextTransform);
       } else if (draggingNodeId) {
@@ -598,20 +624,20 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
       const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
-      setTransform(prev => {
-        const newScale = Math.min(2.5, Math.max(0.35, prev.scale * zoomFactor));
-        const rect = el.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left;
-        const mouseY = e.clientY - rect.top;
+      const prev = transformRef.current;
+      const newScale = Math.min(2.5, Math.max(0.35, prev.scale * zoomFactor));
+      const rect = el.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
 
-        const nextTransform = {
-          scale: newScale,
-          x: mouseX - (mouseX - prev.x) * (newScale / prev.scale),
-          y: mouseY - (mouseY - prev.y) * (newScale / prev.scale),
-        };
-        setTargetTransform(nextTransform);
-        return nextTransform;
-      });
+      const nextTransform = {
+        scale: newScale,
+        x: mouseX - (mouseX - prev.x) * (newScale / prev.scale),
+        y: mouseY - (mouseY - prev.y) * (newScale / prev.scale),
+      };
+      transformRef.current = nextTransform;
+      setTransform(nextTransform);
+      setTargetTransform(nextTransform);
     };
 
     el.addEventListener('wheel', handleWheel, { passive: false });
@@ -622,16 +648,18 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
   const handleZoom = (direction: 'in' | 'out') => {
     const factor = direction === 'in' ? 1.25 : 0.8;
-    const newScale = Math.min(2.5, Math.max(0.35, transform.scale * factor));
-    if (containerRef.current) {
-      const { clientWidth, clientHeight } = containerRef.current;
-      const centerX = clientWidth / 2;
-      const centerY = clientHeight / 2;
+    const prev = transformRef.current;
+    const newScale = Math.min(2.5, Math.max(0.35, prev.scale * factor));
+    const { width, height } = getViewportSize();
+    if (width > 0 && height > 0) {
+      const centerX = width / 2;
+      const centerY = height / 2;
       const nextTransform = {
         scale: newScale,
-        x: centerX - (centerX - transform.x) * (newScale / transform.scale),
-        y: centerY - (centerY - transform.y) * (newScale / transform.scale),
+        x: centerX - (centerX - prev.x) * (newScale / prev.scale),
+        y: centerY - (centerY - prev.y) * (newScale / prev.scale),
       };
+      transformRef.current = nextTransform;
       setTransform(nextTransform);
       setTargetTransform(nextTransform);
     }
@@ -746,6 +774,61 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     (pony: PonyNode) => localDragPositions[pony.id] || localViewPositions[pony.id] || { x: pony.x, y: pony.y },
     [localDragPositions, localViewPositions]
   );
+
+  const centerCameraOnPony = useCallback((targetPony: PonyNode | null | undefined) => {
+    const { width, height } = getViewportSize();
+    if (!targetPony || width <= 0 || height <= 0) return;
+    const scale = transformRef.current.scale || 1;
+    const coords = getPonyCoords(targetPony);
+    setTargetTransform({
+      scale,
+      x: width / 2 - coords.x * scale,
+      y: height / 2 - coords.y * scale,
+    });
+  }, [getViewportSize, getPonyCoords]);
+
+  const handleCenterOnMainOrTopPony = useCallback(() => {
+    if (ponies.length === 0) return;
+
+    // 1. Selected pony first
+    const activeSelectedId =
+      selectedPonyId || (selectedPonyIds.size > 0 ? Array.from(selectedPonyIds)[0] : null);
+    let targetPony: PonyNode | null | undefined = activeSelectedId
+      ? nodeMap.get(activeSelectedId) || null
+      : null;
+
+    // 2. Otherwise user's owned main pony
+    if (!targetPony) {
+      if (isSimulatingNonAdmin && currentUserPonyId) {
+        targetPony = nodeMap.get(currentUserPonyId) || null;
+      } else if (currentUserId) {
+        targetPony = getUserMainPony(ponies, currentUserId) || null;
+      }
+    }
+
+    // 3. Otherwise highest ranking pony
+    if (!targetPony) {
+      const pool = visiblePonies.length > 0 ? visiblePonies : ponies;
+      targetPony =
+        sortPonies(pool, 'dailyReceived_desc', connections, statuses, targetDate)[0] || pool[0];
+    }
+
+    centerCameraOnPony(targetPony);
+  }, [
+    ponies,
+    selectedPonyId,
+    selectedPonyIds,
+    nodeMap,
+    isSimulatingNonAdmin,
+    currentUserPonyId,
+    currentUserId,
+    visiblePonies,
+    connections,
+    statuses,
+    targetDate,
+    centerCameraOnPony,
+  ]);
+
   const contextPony = contextMenu.ponyId ? nodeMap.get(contextMenu.ponyId) : undefined;
   const selectedConnection = selectedConnectionId ? connections.find(c => c.id === selectedConnectionId) : undefined;
   const singleSelectedPony = selectedPonyIds.size === 1 ? ponies.find(p => selectedPonyIds.has(p.id)) : null;
@@ -993,13 +1076,17 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     }
 
     // Auto-center view to fit newly organized layout
-    setTransform({
-      x: (containerRef.current?.clientWidth || 900) / 2 - centerX,
-      y: (containerRef.current?.clientHeight || 600) / 2 - centerY,
+    const { width, height } = getViewportSize();
+    const nextLayoutTransform = {
+      x: (width || 900) / 2 - centerX,
+      y: (height || 600) / 2 - centerY,
       scale: 0.95,
-    });
+    };
+    transformRef.current = nextLayoutTransform;
+    setTransform(nextLayoutTransform);
+    setTargetTransform(nextLayoutTransform);
     setIsOrderDropdownOpen(false);
-  }, [ponies, isAdmin, currentUserId, connections, receivedLoveMap, onUpdatePonies, onUpdatePony]);
+  }, [ponies, isAdmin, currentUserId, connections, receivedLoveMap, onUpdatePonies, onUpdatePony, getViewportSize]);
 
   const isMatch = (pony: PonyNode) => {
     if (!searchQuery.trim()) return true;
@@ -1036,9 +1123,9 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       ref={containerRef}
       onMouseEnter={() => setIsHoveringMap(true)}
       onMouseLeave={() => setIsHoveringMap(false)}
-      className={`relative w-full h-[600px] lg:h-[650px] rounded-2xl border overflow-hidden shadow-2xl backdrop-blur-md select-none ${
+      className={`relative w-full flex-1 min-h-0 sm:flex-none sm:h-[600px] lg:h-[650px] rounded-none sm:rounded-2xl border-x-0 border-b-0 sm:border overflow-hidden shadow-2xl backdrop-blur-md select-none ${
         isConnectMode ? 'cursor-crosshair' : ''
-      } ${isFullScreen ? 'rounded-none border-0 h-screen w-screen' : ''}`}
+      } ${isFullScreen ? '!rounded-none !border-0 !h-screen !w-screen' : ''}`}
       style={{
         backgroundColor: theme.bgColor,
         borderColor: effectiveMapBorderColor,
@@ -1051,49 +1138,45 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       }}
       onContextMenu={handleCanvasContextMenu}
     >
-      {/* Top Left: Ponies & Links Count */}
-      <div className="absolute top-4 left-4 z-20 flex items-center gap-2">
-        <div 
-          className="px-3 py-1.5 rounded-xl border backdrop-blur-md shadow-lg text-xs font-semibold select-none"
-          style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
-        >
-          {visiblePonies.length} {visiblePonies.length === 1 ? 'pony' : 'ponies'} • {visibleConnections.length} links
+      {/* Top Left Active Filter Chips */}
+      {(firstLayerOnly || filterMyPonies) && (
+        <div className="absolute top-12 left-2 sm:top-4 sm:left-4 z-20 flex items-center gap-1.5 sm:gap-2">
+          {firstLayerOnly && (
+            <button
+              onClick={() => setFirstLayerOnly(false)}
+              className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shadow-md transition-all border cursor-pointer"
+              style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
+              title="Showing Friends view. Click to show full network."
+            >
+              <span>Friends</span>
+              <span className="font-normal ml-0.5">✕</span>
+            </button>
+          )}
+          {filterMyPonies && (
+            <button
+              onClick={() => setFilterMyPonies(false)}
+              className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold shadow-md transition-all border cursor-pointer"
+              style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
+              title="Showing My Ponies view. Click to show full network."
+            >
+              <span>My Ponies</span>
+              <span className="font-normal ml-0.5">✕</span>
+            </button>
+          )}
         </div>
-        {firstLayerOnly && (
-          <button
-            onClick={() => setFirstLayerOnly(false)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md transition-all border cursor-pointer"
-            style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
-            title="Showing Friends view. Click to show full network."
-          >
-            <span>Friends</span>
-            <span className="font-normal ml-0.5">✕</span>
-          </button>
-        )}
-        {filterMyPonies && (
-          <button
-            onClick={() => setFilterMyPonies(false)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold shadow-md transition-all border cursor-pointer"
-            style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
-            title="Showing My Ponies view. Click to show full network."
-          >
-            <span>My Ponies</span>
-            <span className="font-normal ml-0.5">✕</span>
-          </button>
-        )}
-      </div>
+      )}
 
-      {/* Top Right Controls: Order By Dropdown, Zoom/Reset buttons, Connection Style Toggle, and Add Pony button */}
+      {/* Top Right Controls: Order By Dropdown, Zoom/Center/Fullscreen buttons, Connection Style Toggle, and Add Pony button */}
       <div 
-        className="absolute top-4 right-4 z-20 flex flex-wrap items-center gap-2 p-1.5 rounded-2xl border backdrop-blur-md shadow-2xl theme-border-hover"
+        className="absolute top-2 right-2 sm:top-4 sm:right-4 z-20 flex flex-nowrap items-center gap-1 sm:gap-2 p-1 sm:p-1.5 rounded-2xl border backdrop-blur-md shadow-2xl theme-border-hover max-w-[calc(100vw-16px)]"
         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
       >
         {/* Single Ordering Button with dropdown options (icon only) */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             onClick={() => setIsOrderDropdownOpen(!isOrderDropdownOpen)}
             disabled={ponies.length === 0}
-            className="flex items-center gap-1 p-2 rounded-xl font-semibold border text-xs shadow-md transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="flex items-center gap-0.5 sm:gap-1 p-1.5 sm:p-2 rounded-xl font-semibold border text-xs shadow-md transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             style={{
               backgroundColor: theme.buttonColor,
               color: theme.buttonTextColor,
@@ -1107,7 +1190,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
           {isOrderDropdownOpen && (
             <div 
-              className="absolute right-0 mt-1.5 w-40 border rounded-xl shadow-2xl backdrop-blur-xl py-1 text-xs z-50 animate-in fade-in zoom-in-95"
+              className="absolute left-0 mt-1.5 w-40 max-w-[calc(100vw-24px)] border rounded-xl shadow-2xl backdrop-blur-xl py-1 text-xs z-50 animate-in fade-in zoom-in-95"
               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -1179,12 +1262,12 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           )}
         </div>
 
-        <div className="h-4 w-[1px]" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
+        <div className="hidden sm:block h-4 w-[1px] shrink-0" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
 
         {/* Connection visualization toggle button: direct lines (/) vs full circle (O) */}
         <button
           onClick={() => setConnectionStyle(prev => prev === 'lines' ? 'circle' : 'lines')}
-          className="w-7 h-7 flex items-center justify-center rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer hover:opacity-90 shadow-md"
+          className="w-6 h-6 sm:w-7 sm:h-7 flex items-center justify-center rounded-xl font-mono text-xs font-bold border transition-all cursor-pointer hover:opacity-90 shadow-md shrink-0"
           style={{ 
             backgroundColor: theme.buttonColor, 
             color: theme.buttonTextColor, 
@@ -1195,12 +1278,12 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           {connectionStyle === 'lines' ? '/' : 'O'}
         </button>
 
-        <div className="h-4 w-[1px]" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
+        <div className="hidden sm:block h-4 w-[1px] shrink-0" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
 
         {/* Viewport Zoom Controls */}
         <button
           onClick={() => handleZoom('in')}
-          className="p-1.5 rounded-xl border transition-all cursor-pointer hover:opacity-90 shadow-md"
+          className="p-1 sm:p-1.5 rounded-xl border transition-all cursor-pointer hover:opacity-90 shadow-md shrink-0"
           style={{ 
             backgroundColor: theme.buttonColor, 
             color: theme.buttonTextColor, 
@@ -1212,7 +1295,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
         </button>
         <button
           onClick={() => handleZoom('out')}
-          className="p-1.5 rounded-xl border transition-all cursor-pointer hover:opacity-90 shadow-md"
+          className="p-1 sm:p-1.5 rounded-xl border transition-all cursor-pointer hover:opacity-90 shadow-md shrink-0"
           style={{ 
             backgroundColor: theme.buttonColor, 
             color: theme.buttonTextColor, 
@@ -1222,12 +1305,26 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
         >
           <ZoomOut className="w-3.5 h-3.5" style={{ color: theme.buttonTextColor }} />
         </button>
-        <div className="h-4 w-[1px]" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
+        <button
+          onClick={handleCenterOnMainOrTopPony}
+          disabled={ponies.length === 0}
+          className="p-1 sm:p-1.5 rounded-xl border transition-all cursor-pointer hover:opacity-90 shadow-md disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
+          style={{ 
+            backgroundColor: theme.buttonColor, 
+            color: theme.buttonTextColor, 
+            borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor 
+          }}
+          title="Center on Selected, Main, or Highest Ranked Pony"
+          aria-label="Center network on selected, main, or top pony"
+        >
+          <LocateFixed className="w-3.5 h-3.5" style={{ color: theme.buttonTextColor }} />
+        </button>
+        <div className="hidden sm:block h-4 w-[1px] shrink-0" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
 
         {/* Full Screen Toggle */}
         <button
           onClick={toggleFullScreen}
-          className="p-1.5 rounded-xl border transition-all cursor-pointer hover:opacity-90 shadow-md"
+          className="p-1 sm:p-1.5 rounded-xl border transition-all cursor-pointer hover:opacity-90 shadow-md shrink-0"
           style={{ 
             backgroundColor: theme.buttonColor, 
             color: theme.buttonTextColor, 
@@ -1240,20 +1337,20 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
         {canAddPony && (
           <>
-            <div className="h-4 w-[1px]" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
+            <div className="hidden sm:block h-4 w-[1px] shrink-0" style={{ backgroundColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor }} />
 
             {/* Add Pony Button */}
             <button
               onClick={() => onOpenAddModal()}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl font-bold text-xs shadow-lg border transition-all cursor-pointer"
+              className="flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-3.5 sm:py-1.5 rounded-xl font-bold text-[11px] sm:text-xs shadow-lg border transition-all cursor-pointer whitespace-nowrap shrink-0"
               style={{ 
                 backgroundColor: theme.buttonColor, 
                 color: theme.buttonTextColor, 
                 borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor 
               }}
             >
-              <Plus className="w-3.5 h-3.5" style={{ color: theme.buttonTextColor }} />
-              Add Pony
+              <Plus className="w-3.5 h-3.5 shrink-0" style={{ color: theme.buttonTextColor }} />
+              <span>Add Pony</span>
             </button>
           </>
         )}
@@ -1310,7 +1407,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
       {/* MAIN SVG CANVAS WORLD */}
       <svg
-        className="w-full h-full block"
+        ref={svgRef}
+        className="absolute inset-0 w-full h-full block"
         style={{ touchAction: 'none' }}
       >
         <defs>
@@ -1688,7 +1786,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       {/* FLOATING SELECTED PONY INSPECTOR CARD */}
       {singleSelectedPony && (
         <div 
-          className="absolute bottom-4 left-4 z-20 w-80 border rounded-2xl p-4 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 text-xs theme-border-hover overflow-hidden transition-colors"
+          className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-80 max-w-[calc(100vw-24px)] border rounded-2xl p-4 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 text-xs theme-border-hover overflow-hidden transition-colors"
           style={{ 
             borderColor: theme.transparentAllBorders ? 'transparent' : (singleSelectedPony.profileBorderColor || theme.borderColor),
             backgroundColor: singleSelectedPony.profileBgImage ? 'transparent' : theme.bgColor,

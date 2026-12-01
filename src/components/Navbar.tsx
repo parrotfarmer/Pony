@@ -124,12 +124,12 @@ export const Navbar: React.FC<NavbarProps> = ({
       className="sticky top-0 z-40 w-full backdrop-blur-xl border-b py-1.5 sm:py-2.5 shadow-xl"
       style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
     >
-      <div className="max-w-7xl w-full mx-auto px-2 sm:px-4 lg:px-6 flex items-center justify-between gap-1 sm:gap-2.5 flex-nowrap">
-        {/* Top Left: Responsive Search Bar (Shrinks dynamically on mobile to prevent any button overlap) */}
-        <div className="flex-1 min-w-[65px] xs:min-w-[90px] sm:min-w-[140px] max-w-[115px] xs:max-w-[160px] sm:max-w-xs md:max-w-sm shrink flex items-center justify-start">
+      <div className="max-w-7xl w-full mx-auto px-2 sm:px-4 lg:px-6 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2.5">
+        {/* Search Bar (Left of Profile/Logout on mobile top row, left-aligned on desktop) */}
+        <div className="order-1 flex-1 min-w-0 sm:min-w-[140px] sm:max-w-xs md:max-w-sm shrink flex items-center justify-start">
           <div ref={searchContainerRef} className="relative w-full">
             <div className="relative flex items-center">
-              <Search className="absolute left-2 sm:left-3 w-3 h-3 sm:w-4 sm:h-4 pointer-events-none" style={{ color: theme.textColor }} />
+              <Search className="absolute left-2.5 sm:left-3 w-3.5 h-3.5 sm:w-4 sm:h-4 pointer-events-none" style={{ color: theme.textColor }} />
               <input
                 type="text"
                 placeholder={isNarrowView ? "Search..." : "Search ponies..."}
@@ -139,7 +139,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onSearchChange(e.target.value);
                   setIsSearchFocused(true);
                 }}
-                className="w-full border rounded-xl pl-6 sm:pl-9 pr-5 sm:pr-8 py-1 sm:py-1.5 text-[11px] sm:text-xs focus:outline-none transition-all shadow-inner theme-border-hover"
+                className="w-full border rounded-xl pl-7 sm:pl-9 pr-6 sm:pr-8 py-1 sm:py-1.5 text-[11px] sm:text-xs focus:outline-none transition-all shadow-inner theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
               {searchQuery && (
@@ -212,12 +212,12 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {/* Far Right: User Account & Admin Control Buttons (Auto-sized, never clipped) */}
-        <div className="shrink-0 flex justify-end items-center gap-1 sm:gap-1.5 md:gap-2 ml-auto">
+        {/* Nav Action Buttons (Second row on narrow screens, inline before Profile on sm+) */}
+        <div className="order-3 sm:order-2 w-full sm:w-auto sm:ml-auto shrink-0 flex flex-nowrap sm:justify-end items-center gap-1.5 sm:gap-1.5 md:gap-2">
           {isAdmin && (
             <button
               onClick={onOpenAdminModal}
-              className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[11px] sm:text-xs shadow-md border transition-all cursor-pointer theme-border-hover shrink-0"
+              className="flex-auto sm:flex-initial inline-flex items-center justify-center px-1.5 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[10px] sm:text-xs shadow-md border transition-all cursor-pointer theme-border-hover whitespace-nowrap"
               style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
               title="Open Administration"
             >
@@ -228,16 +228,16 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             onClick={onOpenDownloads}
-            className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[11px] sm:text-xs shadow transition-all cursor-pointer border theme-border-hover shrink-0"
+            className="flex-auto sm:flex-initial inline-flex items-center justify-center px-1.5 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[10px] sm:text-xs shadow transition-all cursor-pointer border theme-border-hover whitespace-nowrap"
             style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
-            title="Downloads"
+            title="Bookmarklet"
           >
-            <span>Downloads</span>
+            <span>Bookmarklet</span>
           </button>
 
           <button
             onClick={onOpenRankings}
-            className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[11px] sm:text-xs shadow transition-all cursor-pointer border theme-border-hover shrink-0"
+            className="flex-auto sm:flex-initial inline-flex items-center justify-center px-1.5 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[10px] sm:text-xs shadow transition-all cursor-pointer border theme-border-hover whitespace-nowrap"
             style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
             title="View Rankings"
           >
@@ -247,7 +247,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {adminSettings.allowExchangeStore && (
             <button
               onClick={onOpenStore}
-              className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[11px] sm:text-xs shadow transition-all cursor-pointer border theme-border-hover shrink-0"
+              className="flex-auto sm:flex-initial inline-flex items-center justify-center px-1.5 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[10px] sm:text-xs shadow transition-all cursor-pointer border theme-border-hover whitespace-nowrap"
               style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
               title="Open Status Exchange"
             >
@@ -256,7 +256,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           {/* Settings Button (Available to All Users) */}
-          <div ref={settingsRef} className="relative shrink-0">
+          <div ref={settingsRef} className="relative flex-auto sm:flex-initial shrink-0">
             <button
               onClick={() => {
                 if (!isAdmin && user) {
@@ -265,7 +265,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   setIsSettingsOpen(!isSettingsOpen);
                 }
               }}
-              className="flex items-center gap-1 px-2 py-1 sm:px-3 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold shadow-md transition-all cursor-pointer border theme-border-hover shrink-0"
+              className="w-full sm:w-auto flex items-center justify-center gap-1 px-1.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-[10px] sm:text-xs font-semibold shadow-md transition-all cursor-pointer border theme-border-hover whitespace-nowrap"
               style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
               title="Settings"
             >
@@ -398,8 +398,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="hidden"
             />
           </div>
+        </div>
 
-          {/* Far Right Profile / Logout Button */}
+        {/* Profile / Logout Button (To the right of Search Bar on mobile top row, far right on desktop) */}
+        <div className="order-2 sm:order-3 shrink-0 flex items-center">
           {user ? (
             (() => {
               const userPony = getUserMainPony(ponies, user.uid);
@@ -408,7 +410,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               return (
                 <div
                   onClick={onOpenPersonalProfile}
-                  className="flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-xl border text-[11px] sm:text-xs cursor-pointer transition-all group theme-border-hover shrink-0"
+                  className="flex items-center gap-1 sm:gap-1.5 px-1.5 py-0.5 sm:px-3 sm:py-1.5 rounded-xl border text-[10px] sm:text-xs cursor-pointer transition-all group theme-border-hover shrink-0"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   title="Click to view your personal pony profile"
                 >
@@ -453,10 +455,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           ) : (
             <button
               onClick={onOpenAuthModal}
-              className="px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-xl font-bold text-[11px] sm:text-xs shadow-md border flex items-center gap-1 sm:gap-1.5 transition-all theme-border-hover cursor-pointer shrink-0"
+              className="px-2 py-1 sm:px-3.5 sm:py-1.5 rounded-xl font-bold text-[10px] sm:text-xs shadow-md border flex items-center gap-1 sm:gap-1.5 transition-all theme-border-hover cursor-pointer shrink-0 whitespace-nowrap"
               style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
             >
-              <LogIn className="w-3.5 h-3.5" />
+              <LogIn className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               <span className="hidden xs:inline">Sign In / Register</span>
               <span className="xs:hidden">Sign In</span>
             </button>

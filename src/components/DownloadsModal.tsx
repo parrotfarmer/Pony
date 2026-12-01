@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Copy, Check, Bookmark, ExternalLink } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { PonyNode, WebConnection } from '../types/pony';
@@ -20,7 +20,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   connections,
   currentUserPony,
 }) => {
-  const { theme } = useSettings();
+  const { theme, dailyFreeGifts } = useSettings();
   const { user } = useAuth();
   const [syncToken, setSyncToken] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -77,6 +77,19 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
   const effectiveBorderHoverColor = theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor;
 
+  const scopedDailyFreeGifts = useMemo(() => {
+    if (!currentUserPony) return {};
+    const prefix = `${currentUserPony.id}__`;
+    const map: Record<string, string> = {};
+    for (const [k, v] of Object.entries(dailyFreeGifts || {})) {
+      if (k.startsWith(prefix) && typeof v === 'string' && v) {
+        const targetId = k.slice(prefix.length);
+        if (targetId) map[targetId] = v;
+      }
+    }
+    return map;
+  }, [dailyFreeGifts, currentUserPony]);
+
   const bookmarkletHref = useMemo(() => {
     return buildPonyFriendsBookmarklet({
       appOrigin,
@@ -84,6 +97,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
       sourcePonyId: currentUserPony?.id || '',
       registeredPonies: ponies.map((p) => ({ id: p.id, name: p.name })),
       connectedPonyIds,
+      dailyFreeGifts: scopedDailyFreeGifts,
       theme: {
         bgColor: theme.bgColor,
         textColor: theme.textColor,
@@ -99,6 +113,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     currentUserPony?.id,
     ponies,
     connectedPonyIds,
+    scopedDailyFreeGifts,
     theme.bgColor,
     theme.textColor,
     effectiveBorderColor,
@@ -130,7 +145,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
           className="flex items-center justify-between px-6 py-4 border-b"
           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
         >
-          <h2 className="text-base font-bold" style={{ color: theme.textColor }}>Downloads</h2>
+          <h2 className="text-base font-bold" style={{ color: theme.textColor }}>Bookmarklet</h2>
           <button
             type="button"
             onClick={onClose}
@@ -150,8 +165,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <h3 className="text-sm font-bold flex items-center gap-2" style={{ color: theme.textColor }}>
-                  <Bookmark className="w-4 h-4 shrink-0" style={{ color: theme.buttonColor }} />
+                <h3 className="text-sm font-bold" style={{ color: theme.textColor }}>
                   <span>Pony Friends</span>
                 </h3>
               </div>
@@ -166,7 +180,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
                 }}
                 onClick={(e) => e.preventDefault()}
                 draggable
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs border shadow-md cursor-grab active:cursor-grabbing hover:opacity-90 transition-all theme-border-hover"
+                className="inline-flex items-center px-4 py-2 rounded-xl font-bold text-xs border shadow-md cursor-grab active:cursor-grabbing hover:opacity-90 transition-all theme-border-hover"
                 style={{
                   backgroundColor: theme.buttonColor,
                   color: theme.buttonTextColor,
@@ -174,21 +188,19 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
                 }}
                 title="Drag this Pony Friends button to your browser bookmarks bar"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
                 <span>Pony Friends</span>
               </a>
 
               <button
                 type="button"
                 onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-semibold text-xs border hover:opacity-85 transition-all cursor-pointer theme-border-hover"
+                className="inline-flex items-center px-3 py-2 rounded-xl font-semibold text-xs border hover:opacity-85 transition-all cursor-pointer theme-border-hover"
                 style={{
                   backgroundColor: theme.bgColor,
                   color: theme.textColor,
                   borderColor: effectiveBorderColor,
                 }}
               >
-                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copied ? 'Copied!' : 'Copy Bookmarklet'}</span>
               </button>
             </div>

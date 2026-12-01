@@ -2,6 +2,7 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -48,6 +49,17 @@ interface PendingFriendEvent {
   timestamp: number;
 }
 
+interface PendingGiftEvent {
+  id: string;
+  uid: string;
+  sourcePonyId: string;
+  targetPonyId: string;
+  username: string;
+  amount: number;
+  dateStr: string;
+  timestamp: number;
+}
+
 interface TokenPayload {
   uid: string;
   ponyId: string;
@@ -55,8 +67,12 @@ interface TokenPayload {
 }
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const GIFT_PAIR_RE = /^([a-zA-Z0-9_-]{1,128})__([a-zA-Z0-9_-]{1,128})$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const SAFE_COLOR_RE = /^(?:#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s]{3,40}\)|transparent)$/;
+const DAILY_FREE_GIFT_AMOUNT = 100;
+const BOOKMARKLET_STATE_PATH = path.join(os.tmpdir(), 'pony-network-bookmarklet-sync.json');
 
 interface BookmarkletThemeSummary {
   bgColor: string;
@@ -70,9 +86,122 @@ interface BookmarkletThemeSummary {
 let cachedRegisteredPonies: RegisteredPonySummary[] = [];
 let lastFirestoreFetchAt = 0;
 const pendingFriendsByUid = new Map<string, PendingFriendEvent[]>();
+const pendingGiftsByUid = new Map<string, PendingGiftEvent[]>();
+const dailyFreeGiftsByUid = new Map<string, Record<string, string>>();
 const connectedPoniesByUid = new Map<string, string[]>();
 const themeByUid = new Map<string, BookmarkletThemeSummary>();
 const syncedTokenCache = new Map<string, { uid: string; expiresAt: number }>();
+
+function getTodayUtcDateStr(): string {
+  return new Date().toISOString().split('T')[0];
+}
+
+function getCutoffDateStr(daysBack = 3): string {
+  const d = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000);
+  return d.toISOString().split('T')[0];
+}
+
+function loadPersistentBookmarkletState() {
+  try {
+    if (!fs.existsSync(BOOKMARKLET_STATE_PATH)) return;
+    const raw = fs.readFileSync(BOOKMARKLET_STATE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      pendingFriends?: Record<string, PendingFriendEvent[]>;
+      pendingGifts?: Record<string, PendingGiftEvent[]>;
+      dailyFreeGifts?: Record<string, Record<string, string>>;
+      connectedPonies?: Record<string, string[]>;
+      themes?: Record<string, BookmarkletThemeSummary>;
+    };
+    const cutoff = getCutoffDateStr(3);
+    if (parsed.pendingFriends && typeof parsed.pendingFriends === 'object') {
+      Object.entries(parsed.pendingFriends).forEach(([uid, arr]) => {
+        if (Array.isArray(arr) && arr.length > 0) pendingFriendsByUid.set(uid, arr.slice(-100));
+      });
+    }
+    if (parsed.pendingGifts && typeof parsed.pendingGifts === 'object') {
+      Object.entries(parsed.pendingGifts).forEach(([uid, arr]) => {
+        if (Array.isArray(arr) && arr.length > 0) pendingGiftsByUid.set(uid, arr.slice(-100));
+      });
+    }
+    if (parsed.dailyFreeGifts && typeof parsed.dailyFreeGifts === 'object') {
+      Object.entries(parsed.dailyFreeGifts).forEach(([uid, map]) => {
+        if (!map || typeof map !== 'object') return;
+        const clean: Record<string, string> = {};
+        Object.entries(map).forEach(([k, dateVal]) => {
+          if (GIFT_PAIR_RE.test(k) && typeof dateVal === 'string' && DATE_RE.test(dateVal) && dateVal >= cutoff) {
+            clean[k] = dateVal;
+          }
+        });
+        if (Object.keys(clean).length > 0) dailyFreeGiftsByUid.set(uid, clean);
+      });
+    }
+    if (parsed.connectedPonies && typeof parsed.connectedPonies === 'object') {
+      Object.entries(parsed.connectedPonies).forEach(([uid, arr]) => {
+        if (Array.isArray(arr)) connectedPoniesByUid.set(uid, arr);
+      });
+    }
+    if (parsed.themes && typeof parsed.themes === 'object') {
+      Object.entries(parsed.themes).forEach(([uid, th]) => {
+        if (th && typeof th === 'object') themeByUid.set(uid, th);
+      });
+    }
+  } catch {
+    // Ignore corrupt cache cleanly
+  }
+}
+
+function savePersistentBookmarkletState() {
+  try {
+    const payload = {
+      pendingFriends: Object.fromEntries(pendingFriendsByUid.entries()),
+      pendingGifts: Object.fromEntries(pendingGiftsByUid.entries()),
+      dailyFreeGifts: Object.fromEntries(dailyFreeGiftsByUid.entries()),
+      connectedPonies: Object.fromEntries(connectedPoniesByUid.entries()),
+      themes: Object.fromEntries(themeByUid.entries()),
+    };
+    fs.writeFileSync(BOOKMARKLET_STATE_PATH, JSON.stringify(payload), 'utf8');
+  } catch {
+    // Ignore disk write errors cleanly
+  }
+}
+
+loadPersistentBookmarkletState();
+
+function getScopedDailyGiftsForPony(uid: string, sourcePonyId: string): Record<string, string> {
+  if (!uid || !sourcePonyId) return {};
+  const map = dailyFreeGiftsByUid.get(uid) || {};
+  const prefix = `${sourcePonyId}__`;
+  const scoped: Record<string, string> = {};
+  const cutoff = getCutoffDateStr(2);
+  for (const [key, dateVal] of Object.entries(map)) {
+    if (key.startsWith(prefix) && typeof dateVal === 'string' && dateVal >= cutoff) {
+      const targetId = key.slice(prefix.length);
+      if (targetId) scoped[targetId] = dateVal;
+    }
+  }
+  return scoped;
+}
+
+function mergeDailyFreeGiftsForUid(uid: string, incomingMap: Record<string, unknown>) {
+  const existing = { ...(dailyFreeGiftsByUid.get(uid) || {}) };
+  const cutoff = getCutoffDateStr(3);
+  // Prune stale dates first
+  for (const k of Object.keys(existing)) {
+    if (!DATE_RE.test(existing[k]) || existing[k] < cutoff) {
+      delete existing[k];
+    }
+  }
+  let count = 0;
+  for (const [k, v] of Object.entries(incomingMap)) {
+    if (count >= 1000) break;
+    if (!GIFT_PAIR_RE.test(k) || typeof v !== 'string' || !DATE_RE.test(v) || v < cutoff) continue;
+    if (!existing[k] || v > existing[k]) {
+      existing[k] = v;
+    }
+    count++;
+  }
+  dailyFreeGiftsByUid.set(uid, existing);
+}
 
 function sanitizeColor(val: unknown, fallback: string): string {
   if (typeof val !== 'string') return fallback;
@@ -291,7 +420,87 @@ function queueFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTarget
     filtered.splice(0, filtered.length - 100);
   }
   pendingFriendsByUid.set(payload.uid, filtered);
+  savePersistentBookmarkletState();
   return event;
+}
+
+function attemptQueueFreeGift(
+  payload: TokenPayload,
+  rawTargetPonyId: unknown,
+  rawUsername: unknown
+): {
+  status: 'ok' | 'already_sent' | 'invalid';
+  reason?: string;
+  dateStr?: string;
+  event?: PendingGiftEvent;
+  dailyFreeGifts?: Record<string, string>;
+} {
+  if (!payload.ponyId || !VALID_ID_RE.test(payload.ponyId)) {
+    return { status: 'invalid', reason: 'No source pony linked to sync token' };
+  }
+  const targetPonyId =
+    typeof rawTargetPonyId === 'string' && VALID_ID_RE.test(rawTargetPonyId.trim())
+      ? rawTargetPonyId.trim()
+      : '';
+  if (!targetPonyId || targetPonyId === payload.ponyId) {
+    return { status: 'invalid', reason: 'Invalid target pony' };
+  }
+
+  const registeredTarget = cachedRegisteredPonies.find((p) => p.id === targetPonyId);
+  const username =
+    (typeof rawUsername === 'string' && rawUsername.trim().slice(0, 128)) ||
+    registeredTarget?.name ||
+    '';
+
+  const today = getTodayUtcDateStr();
+  const pairKey = `${payload.ponyId}__${targetPonyId}`;
+  const uidCooldowns = dailyFreeGiftsByUid.get(payload.uid) || {};
+  const existingQueue = pendingGiftsByUid.get(payload.uid) || [];
+
+  const alreadySentToday =
+    uidCooldowns[pairKey] === today ||
+    existingQueue.some(
+      (ev) =>
+        ev.sourcePonyId === payload.ponyId &&
+        ev.targetPonyId === targetPonyId &&
+        ev.dateStr === today
+    );
+
+  if (alreadySentToday) {
+    if (uidCooldowns[pairKey] !== today) {
+      dailyFreeGiftsByUid.set(payload.uid, { ...uidCooldowns, [pairKey]: today });
+      savePersistentBookmarkletState();
+    }
+    return {
+      status: 'already_sent',
+      dateStr: today,
+      dailyFreeGifts: getScopedDailyGiftsForPony(payload.uid, payload.ponyId),
+    };
+  }
+
+  const giftEvent: PendingGiftEvent = {
+    id: crypto.randomUUID(),
+    uid: payload.uid,
+    sourcePonyId: payload.ponyId,
+    targetPonyId,
+    username,
+    amount: DAILY_FREE_GIFT_AMOUNT,
+    dateStr: today,
+    timestamp: Date.now(),
+  };
+
+  dailyFreeGiftsByUid.set(payload.uid, { ...uidCooldowns, [pairKey]: today });
+  const nextQueue = existingQueue.slice(-99);
+  nextQueue.push(giftEvent);
+  pendingGiftsByUid.set(payload.uid, nextQueue);
+  savePersistentBookmarkletState();
+
+  return {
+    status: 'ok',
+    dateStr: today,
+    event: giftEvent,
+    dailyFreeGifts: getScopedDailyGiftsForPony(payload.uid, payload.ponyId),
+  };
 }
 
 async function startServer() {
@@ -313,10 +522,12 @@ async function startServer() {
     const verified = token ? verifySyncToken(token) : null;
     res.json({
       ponies: cachedRegisteredPonies,
+      todayStr: getTodayUtcDateStr(),
       ...(verified
         ? {
             connectedPonyIds: connectedPoniesByUid.get(verified.uid) || [],
             theme: themeByUid.get(verified.uid) || null,
+            dailyFreeGifts: getScopedDailyGiftsForPony(verified.uid, verified.ponyId),
           }
         : {}),
     });
@@ -376,6 +587,11 @@ async function startServer() {
       });
     }
 
+    if (req.body?.dailyFreeGifts && typeof req.body.dailyFreeGifts === 'object') {
+      mergeDailyFreeGiftsForUid(uid, req.body.dailyFreeGifts as Record<string, unknown>);
+    }
+
+    savePersistentBookmarkletState();
     res.json({ ok: true, count: sanitized.length });
   });
 
@@ -448,7 +664,72 @@ async function startServer() {
     res.status(200).send(gif);
   });
 
-  // Fetch pending friend-add events for the authenticated user
+  // Receive daily free gift event from Pony Friends bookmarklet (POST JSON or GET image beacon)
+  app.options('/api/send-free-gift', applyBookmarkletCors);
+  app.post('/api/send-free-gift', applyBookmarkletCors, async (req, res) => {
+    let body = req.body;
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        res.status(400).json({ error: 'Invalid JSON body' });
+        return;
+      }
+    }
+
+    const token = typeof body?.token === 'string' ? body.token : '';
+    const verified = verifySyncToken(token);
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or missing sync token' });
+      return;
+    }
+
+    const targetId = typeof body?.targetPonyId === 'string' ? body.targetPonyId.trim() : '';
+    if (targetId && !cachedRegisteredPonies.some((p) => p.id === targetId)) {
+      await fetchPoniesFromFirestoreRest();
+    }
+    if (!targetId || !cachedRegisteredPonies.some((p) => p.id === targetId)) {
+      res.status(404).json({ error: 'Registered target pony not found' });
+      return;
+    }
+
+    const result = attemptQueueFreeGift(verified, targetId, body?.username);
+    if (result.status === 'invalid') {
+      res.status(400).json({ error: result.reason || 'Invalid gift request' });
+      return;
+    }
+
+    res.json({
+      ok: result.status === 'ok',
+      alreadySent: result.status === 'already_sent',
+      amount: DAILY_FREE_GIFT_AMOUNT,
+      dateStr: result.dateStr,
+      todayStr: result.dateStr,
+      targetPonyId: targetId,
+      queuedId: result.event?.id || null,
+      dailyFreeGifts: result.dailyFreeGifts || {},
+    });
+  });
+
+  app.get('/api/send-free-gift', applyBookmarkletCors, async (req, res) => {
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const verified = verifySyncToken(token);
+    const targetId = typeof req.query.targetPonyId === 'string' ? req.query.targetPonyId.trim() : '';
+    if (verified && targetId) {
+      if (!cachedRegisteredPonies.some((p) => p.id === targetId)) {
+        await fetchPoniesFromFirestoreRest();
+      }
+      if (cachedRegisteredPonies.some((p) => p.id === targetId)) {
+        attemptQueueFreeGift(verified, targetId, req.query.username);
+      }
+    }
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(gif);
+  });
+
+  // Fetch pending friend-add & free gift events for the authenticated user
   app.get('/api/pony-friends/pending', async (req, res) => {
     const authHeader = req.headers.authorization || '';
     const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -459,10 +740,11 @@ async function startServer() {
     }
 
     const events = pendingFriendsByUid.get(uid) || [];
-    res.json({ events });
+    const giftEvents = pendingGiftsByUid.get(uid) || [];
+    res.json({ events, giftEvents });
   });
 
-  // Acknowledge processed friend-add events for the authenticated user
+  // Acknowledge processed friend-add & free gift events for the authenticated user
   app.post('/api/pony-friends/ack', async (req, res) => {
     const authHeader = req.headers.authorization || '';
     const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -475,19 +757,36 @@ async function startServer() {
     const ids: string[] = Array.isArray(req.body?.ids)
       ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string')
       : [];
-    if (ids.length === 0) {
-      res.json({ ok: true });
-      return;
+    const giftIds: string[] = Array.isArray(req.body?.giftIds)
+      ? req.body.giftIds.filter((id: unknown): id is string => typeof id === 'string')
+      : [];
+
+    if (ids.length > 0) {
+      const idSet = new Set(ids);
+      const existing = pendingFriendsByUid.get(uid) || [];
+      const remaining = existing.filter((ev) => !idSet.has(ev.id));
+      if (remaining.length > 0) {
+        pendingFriendsByUid.set(uid, remaining);
+      } else {
+        pendingFriendsByUid.delete(uid);
+      }
     }
 
-    const idSet = new Set(ids);
-    const existing = pendingFriendsByUid.get(uid) || [];
-    const remaining = existing.filter((ev) => !idSet.has(ev.id));
-    if (remaining.length > 0) {
-      pendingFriendsByUid.set(uid, remaining);
-    } else {
-      pendingFriendsByUid.delete(uid);
+    if (giftIds.length > 0) {
+      const giftIdSet = new Set(giftIds);
+      const existingGifts = pendingGiftsByUid.get(uid) || [];
+      const remainingGifts = existingGifts.filter((ev) => !giftIdSet.has(ev.id));
+      if (remainingGifts.length > 0) {
+        pendingGiftsByUid.set(uid, remainingGifts);
+      } else {
+        pendingGiftsByUid.delete(uid);
+      }
     }
+
+    if (ids.length > 0 || giftIds.length > 0) {
+      savePersistentBookmarkletState();
+    }
+
     res.json({ ok: true });
   });
 

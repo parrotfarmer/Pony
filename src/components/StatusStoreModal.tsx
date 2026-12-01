@@ -22,7 +22,6 @@ export interface StorePerkItem {
   name: string;
   price: number;
   icon: string;
-  description: string;
 }
 
 export const INITIAL_STORE_BORDERS: StoreBorderItem[] = [
@@ -39,15 +38,15 @@ export const INITIAL_STORE_BORDERS: StoreBorderItem[] = [
 ];
 
 export const INITIAL_STORE_PERKS: StorePerkItem[] = [
-  { id: 'bgColor', name: 'Custom Background Color Setting', price: 500, icon: '🎨', description: 'Unlock setting to pick a custom background color for your theme' },
-  { id: 'textColor', name: 'Custom Text Color Setting', price: 500, icon: '🎨', description: 'Unlock setting to pick a custom text color for your theme' },
-  { id: 'borderColor', name: 'Custom Border Color Setting', price: 500, icon: '🖼️', description: 'Unlock setting to pick a custom border color for your theme' },
-  { id: 'borderHoverColor', name: 'Custom Border Hover Color Setting', price: 500, icon: '✨', description: 'Unlock setting to pick a custom border hover color for your theme' },
-  { id: 'buttonColor', name: 'Custom Button Color Setting', price: 500, icon: '🔘', description: 'Unlock setting to pick custom button colors for your theme' },
-  { id: 'bgImage', name: 'Custom Background Image Setting', price: 1000, icon: '🌌', description: 'Unlock setting to upload a custom background image for your theme' },
-  { id: 'graphColors', name: 'Graph Element Colors Setting', price: 750, icon: '📊', description: 'Unlock setting to pick custom colors for graph elements' },
-  { id: 'connectionLineColors', name: 'Connection Line Colors Setting', price: 750, icon: '🔗', description: 'Unlock setting to customize colors for network connection lines' },
-  { id: 'savedThemes', name: 'Saved Custom Themes Setting', price: 1000, icon: '💾', description: 'Unlock ability to save and manage custom theme presets' },
+  { id: 'bgColor', name: 'Custom Background Color Setting', price: 500, icon: '🎨' },
+  { id: 'textColor', name: 'Custom Text Color Setting', price: 500, icon: '🎨' },
+  { id: 'borderColor', name: 'Custom Border Color Setting', price: 500, icon: '🖼️' },
+  { id: 'borderHoverColor', name: 'Custom Border Hover Color Setting', price: 500, icon: '✨' },
+  { id: 'buttonColor', name: 'Custom Button Color Setting', price: 500, icon: '🔘' },
+  { id: 'bgImage', name: 'Custom Background Image Setting', price: 1000, icon: '🌌' },
+  { id: 'graphColors', name: 'Graph Element Colors Setting', price: 750, icon: '📊' },
+  { id: 'connectionLineColors', name: 'Connection Line Colors Setting', price: 750, icon: '🔗' },
+  { id: 'savedThemes', name: 'Saved Custom Themes Setting', price: 1000, icon: '💾' },
 ];
 
 interface StatusStoreModalProps {
@@ -337,13 +336,13 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
 
         {/* Tab Selection */}
         <div 
-          className="flex border-b px-6 pt-3 gap-2"
+          className="flex flex-wrap border-b px-4 sm:px-6 pt-3 gap-1 sm:gap-2"
           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
         >
           <button
             type="button"
             onClick={() => setActiveTab('ranks')}
-            className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 cursor-pointer ${
+            className={`pb-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 cursor-pointer whitespace-nowrap ${
               activeTab === 'ranks'
                 ? 'opacity-100'
                 : 'opacity-60 hover:opacity-90'
@@ -357,7 +356,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('borders')}
-              className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 cursor-pointer ${
+              className={`pb-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 cursor-pointer whitespace-nowrap ${
                 activeTab === 'borders'
                   ? 'opacity-100'
                   : 'opacity-60 hover:opacity-90'
@@ -371,7 +370,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('perks')}
-            className={`pb-2.5 px-3 text-xs font-bold transition-all border-b-2 cursor-pointer ${
+            className={`pb-2.5 px-2.5 sm:px-3 text-xs font-bold transition-all border-b-2 cursor-pointer whitespace-nowrap ${
               activeTab === 'perks'
                 ? 'opacity-100'
                 : 'opacity-60 hover:opacity-90'
@@ -447,7 +446,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <strong className="text-xs block truncate leading-tight" style={{ color: theme.textColor }}>{s.name}</strong>
+                      <strong className="text-xs block leading-snug break-words" style={{ color: theme.textColor }}>{s.name}</strong>
                       <span className="text-[11px] font-bold opacity-80" style={{ color: theme.textColor }}>
                         {s.multiplier}x Multiplier
                       </span>
@@ -455,7 +454,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                   </div>
 
                   <div className="flex items-center gap-2 flex-shrink-0">
-                    {Boolean(user) && isPonyOwner && owned && (
+                    {Boolean(user) && (isPonyOwner || isAdmin) && owned && (
                       <button
                         type="button"
                         onClick={() => setSelectedBadgeForPageId(s.id)}
@@ -611,14 +610,14 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
             )}
 
             {storeBorders.map((b) => {
-              const owned = purchasedBorders.includes(b.id);
+              const owned = isAdmin || purchasedBorders.includes(b.id);
               const isEquipped = equippedBorder === b.id;
               const canAfford = currentLove >= b.price;
 
               return (
                 <div
                   key={b.id}
-                  className="p-3.5 rounded-xl border flex items-center justify-between gap-3 theme-border-hover"
+                  className="p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
                   <div 
@@ -635,12 +634,12 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                         b.icon
                       )}
                     </div>
-                    <div className="min-w-0">
-                      <strong className="text-xs block truncate leading-tight" style={{ color: theme.textColor }}>{b.name}</strong>
+                    <div className="min-w-0 flex-1">
+                      <strong className="text-xs block leading-snug break-words" style={{ color: theme.textColor }}>{b.name}</strong>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex items-center gap-2 flex-shrink-0 self-end sm:self-center">
                     {isEquipped ? (
                       <button
                         type="button"
@@ -682,9 +681,9 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
 
         {/* TAB 3: Theme Settings Perks */}
         {activeTab === 'perks' && (
-          <div className="p-5 space-y-3 overflow-y-auto max-h-[60vh] text-xs">
+          <div className="p-4 sm:p-5 space-y-3 overflow-y-auto max-h-[60vh] text-xs">
             {INITIAL_STORE_PERKS.map((perk) => {
-              const owned = purchasedPerks.includes(perk.id);
+              const owned = isAdmin || purchasedPerks.includes(perk.id);
               const price = adminSettings.perkPrices?.[perk.id] ?? perk.price;
               const canAfford = currentLove >= price;
               const perkWithPrice = { ...perk, price };
@@ -692,20 +691,19 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
               return (
                 <div
                   key={perk.id}
-                  className="p-3.5 rounded-xl border flex items-center justify-between gap-3 theme-border-hover"
+                  className="p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className="w-10 h-10 rounded-xl border flex items-center justify-center text-xl flex-shrink-0" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                       {perk.icon}
                     </div>
-                    <div className="min-w-0">
-                      <strong className="text-xs block truncate leading-tight" style={{ color: theme.textColor }}>{perk.name}</strong>
-                      <span className="text-[11px] opacity-70 block" style={{ color: theme.textColor }}>{perk.description}</span>
+                    <div className="min-w-0 flex-1">
+                      <strong className="text-xs block leading-snug break-words" style={{ color: theme.textColor }}>{perk.name}</strong>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  <div className="flex items-center flex-wrap justify-end gap-2 flex-shrink-0 self-end sm:self-center">
                     {isAdmin && (
                       <div className="flex items-center gap-1">
                         <span className="opacity-70 text-[10px]" style={{ color: theme.textColor }}>Price:</span>

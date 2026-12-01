@@ -28,11 +28,18 @@
 }
 
 @layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
     background-color: var(--theme-bg, #0c0a1d);
     color: var(--theme-text, #f1f5f9);
-    overflow-x: hidden;
   }
 }
 

@@ -20,6 +20,7 @@ export interface BuildBookmarkletOptions {
   sourcePonyId: string;
   registeredPonies: BookmarkletRegisteredPony[];
   connectedPonyIds: string[];
+  dailyFreeGifts?: Record<string, string>;
   theme: BookmarkletTheme;
 }
 
@@ -29,6 +30,7 @@ export function buildPonyFriendsBookmarklet({
   sourcePonyId,
   registeredPonies,
   connectedPonyIds,
+  dailyFreeGifts,
   theme,
 }: BuildBookmarkletOptions): string {
   const safeOrigin = (appOrigin || '').replace(/\/+$/, '');
@@ -42,6 +44,7 @@ export function buildPonyFriendsBookmarklet({
   const config = {
     appOrigin: safeOrigin,
     addFriendUrl: `${safeOrigin}/api/add-friend`,
+    sendFreeGiftUrl: `${safeOrigin}/api/send-free-gift`,
     registeredPoniesUrl: `${safeOrigin}/api/registered-ponies`,
     firestoreProjectId: firebaseConfig.projectId || '',
     firestoreDbId: firebaseConfig.firestoreDatabaseId || '(default)',
@@ -50,6 +53,7 @@ export function buildPonyFriendsBookmarklet({
     sourcePonyId: sourcePonyId || '',
     seedPonies: compactSeed,
     connectedPonyIds: uniqueConnectedIds,
+    dailyFreeGifts: dailyFreeGifts || {},
     theme: {
       bgColor: theme.bgColor || '#0c0a1d',
       textColor: theme.textColor || '#f1f5f9',
@@ -74,6 +78,9 @@ a.__ptAF=a.__ptAF||[];
 a.__ptHF=a.__ptHF||{};
 a.__ptRP=a.__ptRP||{};
 a.__ptCP=a.__ptCP||{};
+a.__ptGF=a.__ptGF||{};
+a.__ptGFInFlight=a.__ptGFInFlight||{};
+a.__ptServerToday=a.__ptServerToday||"";
 a.__ptTH=CFG.theme;
 U=a.__ptSF;
 
@@ -141,12 +148,36 @@ function indexConnected(arr){
 indexRegistered(CFG.seedPonies);
 indexConnected(CFG.connectedPonyIds);
 
+function todayStr(){
+  return a.__ptServerToday||(new Date().toISOString().split("T")[0]);
+}
+function giftKey(pid){
+  return (CFG.sourcePonyId||"default")+"__"+String(pid||"");
+}
+function mergeDailyGifts(map){
+  if(!map||typeof map!=="object")return;
+  var ks=Object.keys(map);
+  for(var i=0;i<ks.length;i++){
+    var k=ks[i],val=map[k];
+    if(typeof val!=="string"||!val)continue;
+    var sk=k.indexOf("__")>=0?k:giftKey(k);
+    if(!a.__ptGF[sk]||val>a.__ptGF[sk]){a.__ptGF[sk]=val;}
+  }
+}
+mergeDailyGifts(CFG.dailyFreeGifts);
+
 function findRegisteredPony(name){
   var key=normName(name);
   return key&&a.__ptRP[key]?a.__ptRP[key]:null;
 }
 function isConnectedPony(rp){
   return Boolean(rp&&rp.id&&a.__ptCP&&a.__ptCP[rp.id]);
+}
+function canGiftPony(rp){
+  return Boolean(rp&&rp.id&&CFG.syncToken&&CFG.sourcePonyId&&CFG.sendFreeGiftUrl&&rp.id!==CFG.sourcePonyId);
+}
+function hasGiftedToday(rp){
+  return Boolean(rp&&rp.id&&a.__ptGF&&a.__ptGF[giftKey(rp.id)]===todayStr());
 }
 function isSavedFriend(username){
   var key=normName(username);
@@ -200,6 +231,7 @@ function et(){
   $("highlightedFriends",a.__ptHF);
   $("registeredPonies",a.__ptRP);
   $("connectedPonies",a.__ptCP);
+  $("dailyFreeGifts",a.__ptGF);
 }
 function A(t){
   if(O=!0,X&&(clearTimeout(X),X=null),t){et();return;}
@@ -274,6 +306,9 @@ function syncRegisteredPonies(){
     return res.json();
   }).then(function(data){
     if(!data)return;
+    if(typeof data.todayStr==="string"&&data.todayStr){
+      a.__ptServerToday=data.todayStr;
+    }
     if(Array.isArray(data.ponies)){
       indexRegistered(data.ponies);
       $("registeredPonies",a.__ptRP);
@@ -282,11 +317,19 @@ function syncRegisteredPonies(){
       indexConnected(data.connectedPonyIds);
       $("connectedPonies",a.__ptCP);
     }
+    if(data.dailyFreeGifts&&typeof data.dailyFreeGifts==="object"){
+      mergeDailyGifts(data.dailyFreeGifts);
+      $("dailyFreeGifts",a.__ptGF);
+    }
     if(data.theme&&typeof data.theme==="object"){
       applyTheme(data.theme);
     }
     var l=c("pt-friends-only-modal");
-    l&&l.style.display!=="none"&&w();
+    if(l&&l.style.display!=="none"){
+      var le=c("pt-fo-list-items"),atBottom=q(le),fromBottom=le?le.scrollHeight-le.scrollTop:0;
+      w();
+      if(le&&!atBottom){le.scrollTop=Math.max(0,le.scrollHeight-fromBottom);z=!1;C=le.scrollTop;}
+    }
   }).catch(function(){
     if(!CFG.firestoreProjectId)return;
     var fUrl="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(CFG.firestoreProjectId)+"/databases/"+encodeURIComponent(CFG.firestoreDbId||"(default)")+"/documents/ponies?pageSize=500"+(CFG.firestoreApiKey?"&key="+encodeURIComponent(CFG.firestoreApiKey):"");
@@ -302,9 +345,99 @@ function syncRegisteredPonies(){
       indexRegistered(parsed);
       $("registeredPonies",a.__ptRP);
       var l=c("pt-friends-only-modal");
-      l&&l.style.display!=="none"&&w();
+      if(l&&l.style.display!=="none"){
+        var le=c("pt-fo-list-items"),atBottom=q(le),fromBottom=le?le.scrollHeight-le.scrollTop:0;
+        w();
+        if(le&&!atBottom){le.scrollTop=Math.max(0,le.scrollHeight-fromBottom);z=!1;C=le.scrollTop;}
+      }
     }).catch(function(){});
   });
+}
+function refreshGiftButtonsInDom(targetId){
+  if(!targetId)return;
+  var th=T(),rp={id:targetId,name:""};
+  var gifted=hasGiftedToday(rp),busy=Boolean(a.__ptGFInFlight[targetId]);
+  var btns=u.querySelectorAll('button[data-gift-pony]');
+  for(var i=0;i<btns.length;i++){
+    var btn=btns[i];
+    if(btn.getAttribute("data-gift-pony")!==targetId)continue;
+    if(gifted){
+      btn.disabled=!0;
+      btn.innerHTML="&#10003; Gifted";
+      btn.style.background=th.bgColor;
+      btn.style.color=th.textColor;
+      btn.style.opacity="0.55";
+      btn.style.cursor="default";
+      btn.title="Daily free gift (+100 Love) already sent today";
+    }else if(busy){
+      btn.disabled=!0;
+      btn.textContent="...";
+      btn.style.background=th.buttonColor;
+      btn.style.color=th.buttonTextColor;
+      btn.style.opacity="0.75";
+      btn.style.cursor="wait";
+    }else{
+      btn.disabled=!1;
+      btn.textContent="\\u{1F381} Gift";
+      btn.style.background=th.buttonColor;
+      btn.style.color=th.buttonTextColor;
+      btn.style.opacity="1";
+      btn.style.cursor="pointer";
+    }
+  }
+}
+function sendFreeGift(rp,onDone){
+  if(!canGiftPony(rp)){
+    onDone&&onDone({error:!0});
+    return;
+  }
+  if(hasGiftedToday(rp)){
+    refreshGiftButtonsInDom(rp.id);
+    onDone&&onDone({alreadySent:!0,dateStr:todayStr()});
+    return;
+  }
+  if(a.__ptGFInFlight[rp.id])return;
+  a.__ptGFInFlight[rp.id]=!0;
+  refreshGiftButtonsInDom(rp.id);
+  var finishUi=function(resData){
+    delete a.__ptGFInFlight[rp.id];
+    refreshGiftButtonsInDom(rp.id);
+    onDone&&onDone(resData);
+  };
+  try{
+    fetch(CFG.sendFreeGiftUrl,{
+      method:"POST",
+      mode:"cors",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        token:CFG.syncToken,
+        sourcePonyId:CFG.sourcePonyId,
+        targetPonyId:rp.id,
+        username:rp.name,
+        dateStr:todayStr()
+      }),
+      keepalive:!0
+    }).then(function(res){
+      return res.json().catch(function(){return null;}).then(function(data){
+        return{ok:res.ok,data:data};
+      });
+    }).then(function(wrap){
+      var d=wrap&&wrap.data;
+      if(d&&(d.todayStr||d.dateStr)){a.__ptServerToday=d.todayStr||d.dateStr;}
+      if(d&&(d.ok||d.alreadySent)){
+        a.__ptGF[giftKey(rp.id)]=d.dateStr||todayStr();
+        d.dailyFreeGifts&&mergeDailyGifts(d.dailyFreeGifts);
+        $("dailyFreeGifts",a.__ptGF);
+        finishUi(d);
+        return;
+      }
+      finishUi({error:!0});
+    }).catch(function(){
+      finishUi({error:!0});
+    });
+  }catch(err){
+    finishUi({error:!0});
+  }
 }
 function sendFriendSync(username,rp,color){
   if(!CFG.syncToken||!CFG.sourcePonyId||!rp||!rp.id)return;
@@ -346,7 +479,7 @@ function sendFriendSync(username,rp,color){
   }
 }
 function dt(){
-  Promise.all([Y("friends"),Y("dirHandle"),Y("addedFriends"),Y("highlightedFriends"),Y("registeredPonies"),Y("connectedPonies")]).then(function(t){
+  Promise.all([Y("friends"),Y("dirHandle"),Y("addedFriends"),Y("highlightedFriends"),Y("registeredPonies"),Y("connectedPonies"),Y("dailyFreeGifts")]).then(function(t){
     var e=Array.isArray(t[0])?t[0]:null;
     if(t[1]&&(x=t[1]),t[2]&&Array.isArray(t[2])&&(a.__ptAF=t[2]),t[3]&&typeof t[3]=="object"&&(a.__ptHF=t[3]),t[4]&&typeof t[4]=="object"){
       var keys=Object.keys(t[4]);
@@ -362,6 +495,10 @@ function dt(){
         if(!a.__ptCP[cpid]&&t[5][cpid]){a.__ptCP[cpid]=!0;}
       }
     }
+    if(t[6]&&typeof t[6]=="object"){
+      mergeDailyGifts(t[6]);
+    }
+    mergeDailyGifts(CFG.dailyFreeGifts);
     if(e&&e.length>0){
       for(var n=a.__ptCF.slice(),r=0;r<e.length;r++){
         var i=e[r];
@@ -481,9 +618,18 @@ function ut(t,e){
   var rp=findRegisteredPony(t.username);
   var connected=isConnectedPony(rp);
   var canAutoConnect=Boolean(rp&&rp.id&&CFG.syncToken&&CFG.sourcePonyId&&rp.id!==CFG.sourcePonyId&&!connected);
+  var canGift=canGiftPony(rp);
+  var giftedToday=hasGiftedToday(rp);
+  var giftBusy=Boolean(rp&&a.__ptGFInFlight[rp.id]);
   var greenDot=connected?'<span title="Connected on Pony Network" style="display:inline-block;width:8px;height:8px;border-radius:999px;background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,0.85);flex-shrink:0;"></span>':"";
   var regBanner="";
   if(rp){
+    var popupGiftRow=canGift
+      ?'<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:2px;">'+
+          '<button type="button" id="pt-fo-popup-gift" '+(giftedToday||giftBusy?"disabled":"")+' style="background:'+(giftedToday?th.bgColor:th.buttonColor)+';color:'+(giftedToday?th.textColor:th.buttonTextColor)+';border:1px solid '+th.borderColor+';opacity:'+(giftedToday?"0.65":"1")+';padding:3px 8px;border-radius:6px;font-size:10px;font-weight:bold;cursor:'+(giftedToday?"default":"pointer")+';white-space:nowrap;">'+(giftedToday?"&#10003; Daily Gift Sent Today":giftBusy?"Sending...":"\\u{1F381} Send +100 Free Gift")+'</button>'+
+          '<span id="pt-fo-popup-gift-msg" style="font-size:10px;color:'+th.textColor+';opacity:0.8;"></span>'+
+        '</div>'
+      :"";
     regBanner=
       '<div style="font-size:11px;color:'+th.textColor+';margin-bottom:8px;display:flex;flex-direction:column;gap:6px;background:rgba(16,185,129,0.12);border:1px solid '+(connected?"rgba(34,197,94,0.5)":"rgba(16,185,129,0.35)")+';padding:6px 8px;border-radius:8px;">'+
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'+
@@ -493,6 +639,7 @@ function ut(t,e){
         (canAutoConnect
           ?'<label style="display:flex;align-items:center;gap:6px;font-size:10px;color:'+th.textColor+';opacity:0.9;cursor:pointer;"><input type="checkbox" id="pt-fo-popup-autoconnect" checked style="cursor:pointer;" /><span>Connect with '+H(rp.name)+' on Pony Network</span></label>'
           :"")+
+        popupGiftRow+
       '</div>';
   }
   p.innerHTML=
@@ -518,6 +665,41 @@ function ut(t,e){
   var y=c("pt-fo-popup-cancel");y&&(y.onclick=d);
   var prof=c("pt-fo-popup-profile");
   prof&&(prof.onclick=function(ev){ev.stopPropagation();});
+  var pgift=c("pt-fo-popup-gift"),pgmsg=c("pt-fo-popup-gift-msg");
+  if(pgift&&rp){
+    pgift.onclick=function(ev){
+      ev.stopPropagation();
+      if(hasGiftedToday(rp)||a.__ptGFInFlight[rp.id])return;
+      pgift.disabled=!0;
+      pgift.textContent="Sending...";
+      if(pgmsg){pgmsg.textContent="";}
+      sendFreeGift(rp,function(res){
+        var liveBtn=c("pt-fo-popup-gift"),liveMsg=c("pt-fo-popup-gift-msg");
+        if(!liveBtn)return;
+        if(res&&res.ok){
+          liveBtn.disabled=!0;
+          liveBtn.textContent="\\u2713 Daily Gift Sent";
+          liveBtn.style.background=th.bgColor;
+          liveBtn.style.color=th.textColor;
+          liveBtn.style.opacity="0.65";
+          liveBtn.style.cursor="default";
+          liveMsg&&(liveMsg.textContent="+100 Love!");
+        }else if(res&&res.alreadySent){
+          liveBtn.disabled=!0;
+          liveBtn.textContent="\\u2713 Daily Gift Sent Today";
+          liveBtn.style.background=th.bgColor;
+          liveBtn.style.color=th.textColor;
+          liveBtn.style.opacity="0.65";
+          liveBtn.style.cursor="default";
+          liveMsg&&(liveMsg.textContent="Cooldown active");
+        }else{
+          liveBtn.disabled=!1;
+          liveBtn.textContent="\\u{1F381} Retry Free Gift";
+          liveMsg&&(liveMsg.textContent="Retry");
+        }
+      });
+    };
+  }
   var R=c("pt-fo-popup-confirm");
   R&&(R.onclick=function(){
     var col=c("pt-fo-popup-color"),st=col?col.value:(th.buttonColor||"#ec4899"),vt=!1;
@@ -649,8 +831,18 @@ function G(t,e){
   n.className="pt-fo-row";
   var rp=findRegisteredPony(t.username);
   var connected=isConnectedPony(rp);
+  var showGift=canGiftPony(rp);
+  var gifted=showGift&&hasGiftedToday(rp);
+  var gifting=showGift&&Boolean(a.__ptGFInFlight[rp.id]);
+  var giftBtnHtml=showGift
+    ?(gifted
+        ?'<button type="button" data-gift-pony="'+H(rp.id)+'" disabled style="background:'+th.bgColor+';color:'+th.textColor+';border:1px solid '+th.borderColor+';opacity:0.55;padding:3px 7px;border-radius:6px;font-size:10px;font-weight:bold;cursor:default;flex-shrink:0;white-space:nowrap;" title="Daily free gift (+100 Love) already sent today">&#10003; Gifted</button>'
+        :gifting
+          ?'<button type="button" data-gift-pony="'+H(rp.id)+'" disabled style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid '+th.borderColor+';opacity:0.75;padding:3px 7px;border-radius:6px;font-size:10px;font-weight:bold;cursor:wait;flex-shrink:0;white-space:nowrap;">...</button>'
+          :'<button type="button" data-gift-pony="'+H(rp.id)+'" class="pt-fo-btn-primary" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid '+th.borderColor+';padding:3px 7px;border-radius:6px;font-size:10px;font-weight:bold;cursor:pointer;flex-shrink:0;white-space:nowrap;" title="Send +100 Free Daily Gift to '+H(rp.name)+'">\\u{1F381} Gift</button>')
+    :"";
   var greenDot=connected?'<span title="Connected on Pony Network" style="display:inline-block;width:8px;height:8px;border-radius:999px;background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,0.85);flex-shrink:0;"></span>':"";
-  n.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:"+th.bgColor+";color:"+th.textColor+";border:1px solid "+th.borderColor+";border-radius:8px;margin-bottom:6px;gap:8px;cursor:pointer;";
+  n.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:"+th.bgColor+";color:"+th.textColor+";border:1px solid "+th.borderColor+";border-radius:8px;margin-bottom:6px;gap:6px;cursor:pointer;";
   if(e){
     var r=t.username.toLowerCase(),i=a.__ptHF[r]||t.color||th.buttonColor||"#ec4899";
     var nameHtml=rp
@@ -661,7 +853,10 @@ function G(t,e){
         '<input type="color" data-saved-color="'+H(r)+'" value="'+i+'" style="width:24px;height:24px;border:none;background:transparent;cursor:pointer;padding:0;flex-shrink:0;" title="Change highlight color" />'+
         nameHtml+
       '</div>'+
-      '<button data-remove-friend="'+H(r)+'" data-remove-name="'+H(t.username)+'" style="background:#ef4444;color:#ffffff;border:none;padding:3px 8px;border-radius:6px;font-size:10px;font-weight:bold;cursor:pointer;flex-shrink:0;">Remove</button>';
+      '<div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">'+
+        giftBtnHtml+
+        '<button data-remove-friend="'+H(r)+'" data-remove-name="'+H(t.username)+'" style="background:#ef4444;color:#ffffff;border:none;padding:3px 8px;border-radius:6px;font-size:10px;font-weight:bold;cursor:pointer;flex-shrink:0;">Remove</button>'+
+      '</div>';
     var linkEl=n.querySelector("a[data-pony-profile]");
     if(linkEl){
       linkEl.onmouseenter=function(){linkEl.style.textDecoration="underline";};
@@ -676,7 +871,7 @@ function G(t,e){
     var allNameHtml=rp
       ?'<div style="display:flex;align-items:center;gap:6px;flex:1;overflow:hidden;"><a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" style="font-weight:bold;color:'+th.textColor+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Click to open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a>'+greenDot+'<span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 5px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\\u{1F984}</span></div>'
       :'<div style="font-weight:bold;color:'+th.textColor+';font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Click to add friend">'+H(t.username)+"</div>";
-    n.innerHTML=allNameHtml+friendedCheck+o+'<div style="color:'+th.textColor+';opacity:0.6;font-size:11px;flex-shrink:0;">'+new Date(t.timestamp).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+"</div>";
+    n.innerHTML=allNameHtml+friendedCheck+o+giftBtnHtml+'<div style="color:'+th.textColor+';opacity:0.6;font-size:11px;flex-shrink:0;">'+new Date(t.timestamp).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+"</div>";
     var allLinkEl=n.querySelector("a[data-pony-profile]");
     if(allLinkEl){
       allLinkEl.onmouseenter=function(){allLinkEl.style.textDecoration="underline";};
@@ -686,6 +881,16 @@ function G(t,e){
     n.onclick=function(l){
       if(l.target.tagName==="INPUT"||l.target.tagName==="BUTTON"||l.target.tagName==="A"||(l.target.closest&&l.target.closest("a")))return;
       ut(t,l);
+    };
+  }
+  var giftBtn=n.querySelector("button[data-gift-pony]");
+  if(giftBtn&&rp){
+    giftBtn.onclick=function(ev){
+      ev.stopPropagation();
+      if(hasGiftedToday(rp)||a.__ptGFInFlight[rp.id])return;
+      giftBtn.disabled=!0;
+      giftBtn.textContent="...";
+      sendFreeGift(rp,function(){});
     };
   }
   return n;

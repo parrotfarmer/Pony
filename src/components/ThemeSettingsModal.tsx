@@ -56,14 +56,14 @@ const SavedThemesSection: React.FC<SavedThemesSectionProps> = ({ isUnlocked }) =
       </div>
 
       <div className={!isUnlocked ? 'opacity-50 pointer-events-none' : ''}>
-        <form onSubmit={handleSave} className="flex items-center gap-2">
+        <form onSubmit={handleSave} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <input
             type="text"
             disabled={!isUnlocked}
             placeholder="Name your theme..."
             value={newThemeName}
             onChange={(e) => setNewThemeName(e.target.value)}
-            className="flex-1 border rounded-xl px-3 py-2 text-xs focus:outline-none"
+            className="w-full sm:flex-1 min-w-0 border rounded-xl px-3 py-2 text-xs focus:outline-none"
             style={{
               backgroundColor: theme.bgColor,
               borderColor: effectiveBorderColor,
@@ -73,14 +73,14 @@ const SavedThemesSection: React.FC<SavedThemesSectionProps> = ({ isUnlocked }) =
           <button
             type="submit"
             disabled={!isUnlocked}
-            className="px-3.5 py-2 rounded-xl font-bold text-xs border shadow flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            className="w-full sm:w-auto justify-center shrink-0 whitespace-nowrap px-3.5 py-2 rounded-xl font-bold text-xs border shadow flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
             style={{
               backgroundColor: theme.buttonColor || '#db2777',
               color: theme.buttonTextColor || '#ffffff',
               borderColor: effectiveBorderColor,
             }}
           >
-            <Save className="w-3.5 h-3.5" />
+            <Save className="w-3.5 h-3.5 shrink-0" />
             Save Current Theme
           </button>
         </form>
@@ -577,7 +577,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : (theme.borderColor || '#a855f7');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
       <div 
         className="relative w-full max-w-lg border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         style={{
@@ -589,7 +589,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
         
         {/* Modal Header */}
         <div
-          className="flex items-center justify-between px-6 py-4 border-b"
+          className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b"
           style={{
             backgroundColor: theme.bgColor,
             borderColor: effectiveBorderColor,
@@ -603,7 +603,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+            className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer shrink-0"
             style={{
               backgroundColor: theme.bgColor,
               borderColor: effectiveBorderColor,
@@ -615,7 +615,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
         </div>
 
         {/* Content Body */}
-        <div className="p-6 space-y-6 overflow-y-auto max-h-[75vh] text-xs">
+        <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto max-h-[75vh] text-xs">
 
           {/* Section 1: Pony Network Custom Background Image */}
           <div

@@ -69,7 +69,14 @@ function stripBadgePageFields(status: CustomStatus): CustomStatus {
 }
 
 export default function App() {
-  const { theme, adminSettings, onboardingCompleted, markOnboardingCompleted } = useSettings();
+  const {
+    theme,
+    adminSettings,
+    onboardingCompleted,
+    markOnboardingCompleted,
+    dailyFreeGifts,
+    recordDailyFreeGift,
+  } = useSettings();
   const [todayStr, setTodayStr] = useState<string>(() => new Date().toISOString().split('T')[0]);
 
   // 1. Core State
@@ -1664,9 +1671,20 @@ export default function App() {
       buttonColor: theme.buttonColor,
       buttonTextColor: theme.buttonTextColor,
     };
+    const scopedDailyGifts: Record<string, string> = {};
+    if (currentUserPony) {
+      const prefix = `${currentUserPony.id}__`;
+      Object.entries(dailyFreeGifts || {}).forEach(([k, v]) => {
+        if (k.startsWith(prefix) && typeof v === 'string' && v) {
+          scopedDailyGifts[k] = v;
+        }
+      });
+    }
     const sig = [
+      user.uid,
       summary.map((p) => `${p.id}:${p.name}`).join('|'),
       connectedPonyIds.join(','),
+      JSON.stringify(scopedDailyGifts),
       JSON.stringify(syncTheme),
     ].join('::');
     if (sig === lastSyncedDirectorySigRef.current) return;
@@ -1684,6 +1702,7 @@ export default function App() {
             body: JSON.stringify({
               ponies: summary,
               connectedPonyIds,
+              dailyFreeGifts: scopedDailyGifts,
               theme: syncTheme,
             }),
           });
@@ -1697,11 +1716,17 @@ export default function App() {
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [user, isFirestorePoniesReady, isFirestoreConnsReady, ponies, connections, currentUserPony, theme]);
+  }, [user, isFirestorePoniesReady, isFirestoreConnsReady, ponies, connections, currentUserPony, dailyFreeGifts, theme]);
 
-  // Automatically connect registered ponies explicitly confirmed via the Pony Friends bookmarklet
+  // Automatically connect registered ponies & apply daily free gifts confirmed via the Pony Friends bookmarklet
   const handleCreateConnectionRef = useRef(handleCreateConnection);
   handleCreateConnectionRef.current = handleCreateConnection;
+  const handleUpdatePonyRef = useRef(handleUpdatePony);
+  handleUpdatePonyRef.current = handleUpdatePony;
+  const dailyFreeGiftsRef = useRef(dailyFreeGifts);
+  dailyFreeGiftsRef.current = dailyFreeGifts;
+  const recordDailyFreeGiftRef = useRef(recordDailyFreeGift);
+  recordDailyFreeGiftRef.current = recordDailyFreeGift;
 
   useEffect(() => {
     if (!user || !currentUserPony || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
@@ -1725,7 +1750,7 @@ export default function App() {
 
     const writeProcessedSet = (set: Set<string>) => {
       try {
-        const arr = Array.from(set).slice(-200);
+        const arr = Array.from(set).slice(-300);
         localStorage.setItem(processedKey, JSON.stringify(arr));
       } catch {
         // Ignore storage errors
@@ -1749,9 +1774,18 @@ export default function App() {
             username: string;
             targetPonyId?: string;
           }>;
+          giftEvents?: Array<{
+            id: string;
+            sourcePonyId?: string;
+            targetPonyId?: string;
+            username?: string;
+            amount?: number;
+            dateStr?: string;
+          }>;
         };
         const events = Array.isArray(data.events) ? data.events : [];
-        if (events.length === 0 || cancelled) return;
+        const giftEvents = Array.isArray(data.giftEvents) ? data.giftEvents : [];
+        if ((events.length === 0 && giftEvents.length === 0) || cancelled) return;
 
         const currentPonies = latestPoniesRef.current;
         const currentConns = latestConnectionsRef.current;
@@ -1761,6 +1795,7 @@ export default function App() {
           currentConns.map((c) => [c.source, c.target].sort().join('--'))
         );
         const ackIds: string[] = [];
+        const ackGiftIds: string[] = [];
 
         for (const ev of events) {
           if (!ev || !ev.id) continue;
@@ -1802,7 +1837,74 @@ export default function App() {
           ackIds.push(ev.id);
         }
 
-        if (ackIds.length > 0) {
+        for (const gev of giftEvents) {
+          if (!gev || !gev.id) continue;
+          const processedGiftId = `gift:${gev.id}`;
+
+          const giftSourcePony: PonyNode | undefined = gev.sourcePonyId
+            ? currentPonies.find((p) => p.id === gev.sourcePonyId && p.ownerId === user.uid)
+            : undefined;
+
+          if (!giftSourcePony) {
+            ackGiftIds.push(gev.id);
+            continue;
+          }
+
+          const giftTargetPony: PonyNode | undefined = gev.targetPonyId
+            ? currentPonies.find((p) => p.id === gev.targetPonyId && p.id !== giftSourcePony.id)
+            : undefined;
+
+          if (!giftTargetPony) {
+            ackGiftIds.push(gev.id);
+            continue;
+          }
+
+          const dateKey = gev.dateStr || new Date().toISOString().split('T')[0];
+          const mapKey = `${giftSourcePony.id}__${giftTargetPony.id}`;
+          const legacyKey = `pony_free_gift_${giftSourcePony.id}_${giftTargetPony.id}`;
+          let alreadyGiftedToday = dailyFreeGiftsRef.current[mapKey] === dateKey;
+          if (!alreadyGiftedToday) {
+            try {
+              alreadyGiftedToday = localStorage.getItem(legacyKey) === dateKey;
+            } catch {}
+          }
+
+          if (!processedSet.has(processedGiftId) && !alreadyGiftedToday) {
+            const rawDoc = rawFirestorePoniesMapRef.current.get(giftTargetPony.id);
+            const baseOverall = Math.max(giftTargetPony.totalOverallLove ?? 0, rawDoc?.totalOverallLove ?? 0);
+            const exactCurrent =
+              giftTargetPony.currentLoveTotal !== undefined
+                ? giftTargetPony.currentLoveTotal
+                : Math.max(
+                    0,
+                    baseOverall + (giftTargetPony.treatsReceived || 0) - (giftTargetPony.totalLoveSpent || 0)
+                  );
+            const baseCurrent = Math.max(exactCurrent, rawDoc?.currentLoveTotal ?? 0);
+            const freeAmount = typeof gev.amount === 'number' && gev.amount > 0 ? gev.amount : 100;
+
+            handleUpdatePonyRef.current({
+              ...giftTargetPony,
+              totalOverallLove: baseOverall + freeAmount,
+              currentLoveTotal: baseCurrent + freeAmount,
+            });
+            dailyFreeGiftsRef.current = { ...dailyFreeGiftsRef.current, [mapKey]: dateKey };
+            recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
+            try {
+              localStorage.setItem(legacyKey, dateKey);
+            } catch {}
+            processedSet.add(processedGiftId);
+          } else if (!processedSet.has(processedGiftId)) {
+            if (dailyFreeGiftsRef.current[mapKey] !== dateKey) {
+              dailyFreeGiftsRef.current = { ...dailyFreeGiftsRef.current, [mapKey]: dateKey };
+              recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
+            }
+            processedSet.add(processedGiftId);
+          }
+
+          ackGiftIds.push(gev.id);
+        }
+
+        if (ackIds.length > 0 || ackGiftIds.length > 0) {
           writeProcessedSet(processedSet);
           await fetch('/api/pony-friends/ack', {
             method: 'POST',
@@ -1810,7 +1912,7 @@ export default function App() {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${idToken}`,
             },
-            body: JSON.stringify({ ids: ackIds }),
+            body: JSON.stringify({ ids: ackIds, giftIds: ackGiftIds }),
           }).catch(() => {});
         }
       } catch {
@@ -2039,9 +2141,15 @@ export default function App() {
     }
   }, [user, ponies]);
 
+  const hasBelowFoldSections = isAdmin || hasMagicAndAccountingAccess(currentUserPony, statuses, isAdmin);
+
   return (
     <div
-      className="min-h-screen flex flex-col selection:bg-pink-500 selection:text-white"
+      className={`${
+        hasBelowFoldSections
+          ? 'min-h-[100dvh] sm:min-h-screen overflow-x-hidden'
+          : 'h-[100dvh] overflow-hidden sm:h-auto sm:min-h-screen sm:overflow-visible'
+      } flex flex-col selection:bg-pink-500 selection:text-white`}
       style={{
         backgroundColor: theme.bgColor,
         color: theme.textColor,
@@ -2097,10 +2205,16 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-6 space-y-6">
+      <main className="flex-1 flex flex-col max-w-7xl w-full mx-auto p-0 sm:p-4 lg:p-6 sm:space-y-6 min-w-0 min-h-0">
 
         {/* 2. Interactive Network Web Canvas */}
-        <section className="space-y-2">
+        <section
+          className={
+            hasBelowFoldSections
+              ? 'h-[calc(100dvh-82px)] min-h-[420px] sm:h-auto sm:min-h-0 flex flex-col sm:block'
+              : 'flex-1 flex flex-col min-h-0 sm:flex-none sm:block'
+          }
+        >
 
           <NetworkWeb
             ponies={ponies}
@@ -2163,7 +2277,7 @@ export default function App() {
 
         {/* 4. Accounting: Admin or Unlocked Badge Overview of Network & Reservoir Totals */}
         {(isAdmin || hasMagicAndAccountingAccess(currentUserPony, statuses, isAdmin)) && (
-          <section>
+          <section className="px-2 pb-4 sm:px-0 sm:pb-0">
             <ReservoirAccounting
               ponies={ponies}
               connections={connections}
@@ -2185,7 +2299,7 @@ export default function App() {
         {/* 7. Clean Harvester Ledger (Admin Only) */}
         {isAdmin && (
           <section 
-            className="border rounded-2xl p-5 shadow-xl backdrop-blur-md theme-border-hover"
+            className="border rounded-2xl p-4 sm:p-5 mx-2 mb-4 sm:mx-0 sm:mb-0 shadow-xl backdrop-blur-md theme-border-hover"
             style={{
               backgroundColor: theme.bgColor,
               borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
@@ -2856,7 +2970,7 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Downloads & Pony Friends Bookmarklet Modal */}
+      {/* Bookmarklet Modal */}
       <DownloadsModal
         isOpen={isDownloadsOpen}
         onClose={() => setIsDownloadsOpen(false)}
