@@ -1,0 +1,219 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Copy, Check, Bookmark, ExternalLink } from 'lucide-react';
+import { useSettings } from '../context/SettingsContext';
+import { useAuth } from '../context/AuthContext';
+import { PonyNode, WebConnection } from '../types/pony';
+import { buildPonyFriendsBookmarklet } from '../utils/ponyFriendsBookmarklet';
+
+interface DownloadsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  ponies: PonyNode[];
+  connections: WebConnection[];
+  currentUserPony: PonyNode | null;
+}
+
+export const DownloadsModal: React.FC<DownloadsModalProps> = ({
+  isOpen,
+  onClose,
+  ponies,
+  connections,
+  currentUserPony,
+}) => {
+  const { theme } = useSettings();
+  const { user } = useAuth();
+  const [syncToken, setSyncToken] = useState<string>('');
+  const [copied, setCopied] = useState(false);
+
+  const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const connectedPonyIds = useMemo(() => {
+    if (!currentUserPony) return [];
+    const ids: string[] = [];
+    for (const c of connections) {
+      if (c.source === currentUserPony.id && c.target !== currentUserPony.id) {
+        ids.push(c.target);
+      } else if (c.target === currentUserPony.id && c.source !== currentUserPony.id) {
+        ids.push(c.source);
+      }
+    }
+    return Array.from(new Set(ids));
+  }, [connections, currentUserPony]);
+
+  useEffect(() => {
+    if (!isOpen || !user) {
+      if (!user) setSyncToken('');
+      return;
+    }
+
+    let cancelled = false;
+    const fetchToken = async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch('/api/pony-friends/token', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ sourcePonyId: currentUserPony?.id || '' }),
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as { token?: string };
+        if (!cancelled && data.token) {
+          setSyncToken(data.token);
+        }
+      } catch {
+        // Ignore network errors cleanly
+      }
+    };
+
+    void fetchToken();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, user, currentUserPony?.id]);
+
+  const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
+  const effectiveBorderHoverColor = theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor;
+
+  const bookmarkletHref = useMemo(() => {
+    return buildPonyFriendsBookmarklet({
+      appOrigin,
+      syncToken,
+      sourcePonyId: currentUserPony?.id || '',
+      registeredPonies: ponies.map((p) => ({ id: p.id, name: p.name })),
+      connectedPonyIds,
+      theme: {
+        bgColor: theme.bgColor,
+        textColor: theme.textColor,
+        borderColor: effectiveBorderColor,
+        borderHoverColor: effectiveBorderHoverColor,
+        buttonColor: theme.buttonColor,
+        buttonTextColor: theme.buttonTextColor,
+      },
+    });
+  }, [
+    appOrigin,
+    syncToken,
+    currentUserPony?.id,
+    ponies,
+    connectedPonyIds,
+    theme.bgColor,
+    theme.textColor,
+    effectiveBorderColor,
+    effectiveBorderHoverColor,
+    theme.buttonColor,
+    theme.buttonTextColor,
+  ]);
+
+  if (!isOpen) return null;
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(bookmarkletHref);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback ignored cleanly
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+      <div
+        className="relative w-full max-w-lg border rounded-2xl shadow-2xl flex flex-col overflow-hidden theme-border-hover"
+        style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-6 py-4 border-b"
+          style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
+        >
+          <h2 className="text-base font-bold" style={{ color: theme.textColor }}>Downloads</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+            style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+            title="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-6 space-y-4 text-xs overflow-y-auto max-h-[80vh]">
+          <div
+            className="p-4 rounded-xl border space-y-3"
+            style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold flex items-center gap-2" style={{ color: theme.textColor }}>
+                  <Bookmark className="w-4 h-4 shrink-0" style={{ color: theme.buttonColor }} />
+                  <span>Pony Friends</span>
+                </h3>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <a
+                ref={(el) => {
+                  if (el) {
+                    el.setAttribute('href', bookmarkletHref);
+                  }
+                }}
+                onClick={(e) => e.preventDefault()}
+                draggable
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl font-bold text-xs border shadow-md cursor-grab active:cursor-grabbing hover:opacity-90 transition-all theme-border-hover"
+                style={{
+                  backgroundColor: theme.buttonColor,
+                  color: theme.buttonTextColor,
+                  borderColor: effectiveBorderColor,
+                }}
+                title="Drag this Pony Friends button to your browser bookmarks bar"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Pony Friends</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl font-semibold text-xs border hover:opacity-85 transition-all cursor-pointer theme-border-hover"
+                style={{
+                  backgroundColor: theme.bgColor,
+                  color: theme.textColor,
+                  borderColor: effectiveBorderColor,
+                }}
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? 'Copied!' : 'Copy Bookmarklet'}</span>
+              </button>
+            </div>
+
+            <p className="text-[10px] opacity-70 leading-relaxed" style={{ color: theme.textColor }}>
+              Drag the <strong>Pony Friends</strong> button above to your browser&apos;s bookmarks bar (or copy the bookmarklet URL into a new bookmark), then click it while on Pony Town.
+            </p>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <div
+          className="px-6 py-4 border-t flex justify-end"
+          style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-5 py-2 rounded-xl font-bold text-xs shadow-md border cursor-pointer hover:opacity-90 transition-all theme-border-hover"
+            style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

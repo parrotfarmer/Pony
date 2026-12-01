@@ -140,6 +140,7 @@ export interface PonyNode {
   // Profile update rate-limiting & Firestore accrual tracking
   lastProfileUpdateAt?: string;
   lastAccruedDate?: string;
+  lastAccruedAt?: string;
   updatedAt?: string;
 }
 

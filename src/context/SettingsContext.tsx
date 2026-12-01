@@ -101,7 +101,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminAppSettings = {
   allowMainPonySelection: false,
   allowLivePulseUpdates: false,
   allowLiveFlowAnimations: true,
-  allowAutoDailyAccrual: false,
+  allowAutoDailyAccrual: true,
   allowProfileBorders: true,
   websiteBgImage: '',
   perkPrices: {

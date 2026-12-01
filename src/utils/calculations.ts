@@ -512,7 +512,11 @@ export const calculateScopedMetrics = memoizeByRef(function calculateScopedMetri
   const recipientMultiplier = getPonyStatusMultiplier(targetPony, statuses);
   const netInflowDaily = Math.round(inflowDaily * recipientMultiplier);
   const netTotalOverall = Math.round(targetPony.totalOverallLove || 0);
-  const netTotalSpendable = Math.round(targetPony.currentLoveTotal || (netTotalOverall - (targetPony.totalLoveSpent || 0)));
+  const netTotalSpendable = Math.round(
+    targetPony.currentLoveTotal !== undefined
+      ? targetPony.currentLoveTotal
+      : Math.max(0, netTotalOverall - (targetPony.totalLoveSpent || 0))
+  );
 
   return {
     inflowDaily: netInflowDaily,
@@ -857,5 +861,205 @@ export function getUserMainPony(ponies: PonyNode[], userId?: string): PonyNode |
   }
   return fallback;
 }
+
+export interface PonyIncomingLinkInfo {
+  dailyAmount: number;
+  startDate: string;
+}
+
+export interface PonyDailyIncomeInfo {
+  dailyIncome: number;
+  incomingLinks: PonyIncomingLinkInfo[];
+}
+
+function roundLovePrecision(val: number): number {
+  return Math.round(val * 10000) / 10000;
+}
+
+/**
+ * Computes each pony's exact Daily Income (incoming donor splits * recipient status multiplier)
+ * along with the connection start dates needed to catch up unaccrued historical backlogs.
+ */
+export function calculatePonyDailyIncomeMap(
+  ponies: PonyNode[],
+  connections: WebConnection[] = [],
+  statuses?: CustomStatus[],
+  fallbackDateStr?: string
+): Map<string, PonyDailyIncomeInfo> {
+  const effectiveToday = fallbackDateStr || new Date().toISOString().split('T')[0];
+  const { adjMap, connPairMap } = buildConnectionIndex(connections);
+  const ponyMap = new Map<string, PonyNode>();
+  const multMap = new Map<string, number>();
+  const incomeMap = new Map<string, PonyDailyIncomeInfo>();
+
+  for (let i = 0; i < ponies.length; i++) {
+    const p = ponies[i];
+    ponyMap.set(p.id, p);
+    multMap.set(p.id, getPonyStatusMultiplier(p, statuses));
+    incomeMap.set(p.id, { dailyIncome: 0, incomingLinks: [] });
+  }
+
+  for (let i = 0; i < ponies.length; i++) {
+    const donor = ponies[i];
+    const donorDaily = calculatePonyDailyRate(donor, statuses);
+    const connectedSet = adjMap.get(donor.id) || new Set<string>();
+    const splits = getNormalizedPonySplitsWithConnectedSet(donor, donorDaily, connectedSet);
+
+    for (let j = 0; j < splits.length; j++) {
+      const split = splits[j];
+      if (!split.recipientId || split.recipientId === donor.id || split.amount <= 0) continue;
+      const recipient = ponyMap.get(split.recipientId);
+      if (!recipient) continue;
+
+      const mult = multMap.get(recipient.id) ?? 1.0;
+      const dailyAmount = split.amount * mult;
+      const conn = connPairMap.get(makePairKey(donor.id, recipient.id));
+      const startDate = conn?.startDate || recipient.startDate || donor.startDate || effectiveToday;
+
+      const entry = incomeMap.get(recipient.id)!;
+      entry.dailyIncome += dailyAmount;
+      entry.incomingLinks.push({ dailyAmount, startDate });
+    }
+  }
+
+  return incomeMap;
+}
+
+/**
+ * Reconciles a single pony's totalOverallLove and currentLoveTotal up to nowMs based on its Daily Income.
+ * Supports exact sub-day elapsed calculations (minutes/hours/days) and catches up missing historical backlog
+ * even when the page was unvisited or when legacy records lacked lastAccruedAt.
+ */
+export function reconcilePonyAccrual(
+  pony: PonyNode,
+  incomeInfo: PonyDailyIncomeInfo | undefined,
+  nowMs: number = Date.now()
+): PonyNode {
+  const todayStr = new Date(nowMs).toISOString().split('T')[0];
+  const nowIso = new Date(nowMs).toISOString();
+  const dailyIncome = incomeInfo?.dailyIncome || 0;
+
+  const baseOverall =
+    pony.totalOverallLove !== undefined && pony.totalOverallLove !== null && !isNaN(pony.totalOverallLove)
+      ? pony.totalOverallLove
+      : 0;
+  const baseCurrent =
+    pony.currentLoveTotal !== undefined && pony.currentLoveTotal !== null && !isNaN(pony.currentLoveTotal)
+      ? pony.currentLoveTotal
+      : Math.max(0, baseOverall + (pony.treatsReceived || 0) - (pony.totalLoveSpent || 0));
+
+  let deltaLove = 0;
+  let shouldUpdate =
+    pony.totalOverallLove === undefined ||
+    pony.totalOverallLove === null ||
+    pony.currentLoveTotal === undefined ||
+    pony.currentLoveTotal === null ||
+    !pony.lastAccruedAt;
+
+  const prevAccruedMs = pony.lastAccruedAt ? new Date(pony.lastAccruedAt).getTime() : NaN;
+
+  if (!isNaN(prevAccruedMs)) {
+    if (nowMs <= prevAccruedMs) {
+      return pony;
+    }
+    const elapsedDays = (nowMs - prevAccruedMs) / 86400000;
+    deltaLove = dailyIncome * elapsedDays;
+    if (deltaLove > 0 || elapsedDays >= 60 / 86400) {
+      shouldUpdate = true;
+    }
+  } else {
+    // Legacy pony without lastAccruedAt: compute accurate missed backlog
+    const updatedMs = pony.updatedAt ? new Date(pony.updatedAt).getTime() : NaN;
+    const hasExistingBalance = baseOverall > 0;
+
+    if (!hasExistingBalance && incomeInfo && incomeInfo.incomingLinks.length > 0) {
+      // Never accrued yet: catch up from each incoming connection's start date
+      for (let i = 0; i < incomeInfo.incomingLinks.length; i++) {
+        const link = incomeInfo.incomingLinks[i];
+        const linkStartMs = getUtcMidnightMs(link.startDate);
+        if (isNaN(linkStartMs) || nowMs <= linkStartMs) continue;
+
+        let anchorMs = linkStartMs;
+        if (link.startDate >= todayStr) {
+          // Connection started today: only count elapsed time since pony was last updated today (if valid)
+          if (!isNaN(updatedMs) && updatedMs < nowMs) {
+            anchorMs = Math.max(linkStartMs, updatedMs);
+          } else {
+            anchorMs = nowMs;
+          }
+        }
+        const elapsedDays = Math.max(0, (nowMs - anchorMs) / 86400000);
+        deltaLove += link.dailyAmount * elapsedDays;
+      }
+      shouldUpdate = true;
+    } else {
+      let anchorMs = nowMs;
+      if (pony.lastAccruedDate && pony.lastAccruedDate < todayStr) {
+        const accruedDateMs = getUtcMidnightMs(pony.lastAccruedDate);
+        if (!isNaN(accruedDateMs) && accruedDateMs < nowMs) {
+          anchorMs =
+            !isNaN(updatedMs) && updatedMs > accruedDateMs && updatedMs < nowMs
+              ? updatedMs
+              : accruedDateMs;
+        }
+      } else if (!isNaN(updatedMs) && updatedMs < nowMs) {
+        anchorMs = updatedMs;
+      }
+      const elapsedDays = Math.max(0, (nowMs - anchorMs) / 86400000);
+      deltaLove = dailyIncome * elapsedDays;
+      shouldUpdate = true;
+    }
+  }
+
+  if (!shouldUpdate && deltaLove <= 0) {
+    return pony;
+  }
+
+  const cleanDelta = deltaLove > 0 ? deltaLove : 0;
+  const nextOverall = roundLovePrecision(baseOverall + cleanDelta);
+  const nextCurrent = roundLovePrecision(Math.max(0, baseCurrent + cleanDelta));
+
+  return {
+    ...pony,
+    totalOverallLove: nextOverall,
+    currentLoveTotal: nextCurrent,
+    lastAccruedDate: todayStr,
+    lastAccruedAt: nowIso,
+  };
+}
+
+/**
+ * Reconciles all ponies in the network up to nowMs using each pony's Daily Income.
+ * Preserves object references when nothing changed.
+ */
+export function reconcilePoniesAccrual(
+  ponies: PonyNode[],
+  connections: WebConnection[] = [],
+  statuses?: CustomStatus[],
+  nowMs: number = Date.now()
+): { ponies: PonyNode[]; changedPonies: PonyNode[] } {
+  if (!ponies || ponies.length === 0) {
+    return { ponies, changedPonies: [] };
+  }
+  const todayStr = new Date(nowMs).toISOString().split('T')[0];
+  const incomeMap = calculatePonyDailyIncomeMap(ponies, connections, statuses, todayStr);
+  const changedPonies: PonyNode[] = [];
+  let anyChanged = false;
+
+  const nextPonies = ponies.map((p) => {
+    const reconciled = reconcilePonyAccrual(p, incomeMap.get(p.id), nowMs);
+    if (reconciled !== p) {
+      anyChanged = true;
+      changedPonies.push(reconciled);
+    }
+    return reconciled;
+  });
+
+  return {
+    ponies: anyChanged ? nextPonies : ponies,
+    changedPonies,
+  };
+}
+
 
 

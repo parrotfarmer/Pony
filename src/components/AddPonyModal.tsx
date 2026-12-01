@@ -60,6 +60,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
     const x = initialPos?.x ?? Math.round(450 + (Math.random() - 0.5) * 250);
     const y = initialPos?.y ?? Math.round(300 + (Math.random() - 0.5) * 180);
 
+    const nowIso = new Date().toISOString();
+    const todayDate = nowIso.split('T')[0];
+
     const newPony: PonyNode = {
       id,
       name: name.trim().slice(0, 128),
@@ -73,9 +76,13 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
       x,
       y,
       loveRatePerDay: DEFAULT_PONY_CAPACITY,
-      startDate: targetDate || new Date().toISOString().split('T')[0],
+      startDate: targetDate || todayDate,
       customDaysOverride: null,
       status: getSortedStatuses(statuses)[0]?.id || 'active',
+      totalOverallLove: 0,
+      currentLoveTotal: 0,
+      lastAccruedDate: todayDate,
+      lastAccruedAt: nowIso,
       ownerId: user.uid,
       ownerName: user.displayName || user.email?.split('@')[0] || 'Community Member',
       customData: {},

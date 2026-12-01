@@ -5,7 +5,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { BadgeSpecialPageModal } from './BadgeSpecialPageModal';
 import { resizeImageToMax } from '../utils/imageUtils';
-import { calculatePonyAccumulatedLove, getSortedStatuses } from '../utils/calculations';
+import { getSortedStatuses } from '../utils/calculations';
 
 export type StoreBorderItem = {
   id: string;
@@ -72,7 +72,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
   onUpdateStatus,
   isPonyOwner,
   isAdmin,
-  targetDate,
+  targetDate: _targetDate,
   onAddToReservoir,
 }) => {
   const { theme, storeBorders, addStoreBorder, unlockStoreItems, adminSettings, updateAdminSettings } = useSettings();
@@ -105,10 +105,11 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
   // Spendable balance
   const fallbackOverall = pony.totalOverallLove !== undefined && pony.totalOverallLove !== null
     ? pony.totalOverallLove
-    : calculatePonyAccumulatedLove(pony, targetDate || new Date().toISOString().split('T')[0], statuses, 0);
+    : 0;
   const totalOverall = fallbackOverall + (pony.treatsReceived || 0);
   const spent = pony.totalLoveSpent || 0;
   const currentLove = pony.currentLoveTotal !== undefined ? pony.currentLoveTotal : Math.max(0, totalOverall - spent);
+  const displayCurrentLove = Math.round(currentLove);
 
   // Sort statuses
   const sortedStatuses = getSortedStatuses(statuses);
@@ -166,7 +167,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
 
     const cost = s.price || 0;
     if (cost > 0 && currentLove < cost) {
-      setPurchaseError(`You need ${cost - currentLove} more Love to purchase ${s.name}.`);
+      setPurchaseError(`You need ${Math.ceil(cost - currentLove)} more Love to purchase ${s.name}.`);
       setTimeout(() => setPurchaseError(null), 6000);
       return;
     }
@@ -205,7 +206,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
   const handlePurchaseBorder = (border: StoreBorderItem) => {
     const cost = border.price;
     if (cost > 0 && currentLove < cost) {
-      setPurchaseError(`You need ${cost - currentLove} more Love to purchase ${border.name}.`);
+      setPurchaseError(`You need ${Math.ceil(cost - currentLove)} more Love to purchase ${border.name}.`);
       setTimeout(() => setPurchaseError(null), 6000);
       return;
     }
@@ -246,7 +247,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
   const handlePurchasePerk = (perk: StorePerkItem) => {
     const cost = perk.price;
     if (cost > 0 && currentLove < cost) {
-      setPurchaseError(`You need ${cost - currentLove} more Love to purchase ${perk.name}.`);
+      setPurchaseError(`You need ${Math.ceil(cost - currentLove)} more Love to purchase ${perk.name}.`);
       setTimeout(() => setPurchaseError(null), 6000);
       return;
     }
@@ -304,7 +305,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
           <div>
             <h2 className="text-base font-bold" style={{ color: theme.textColor }}>Love Exchange</h2>
             <span className="text-xs font-semibold opacity-80" style={{ color: theme.textColor }}>
-              Spendable Balance: {currentLove.toLocaleString()} Love
+              Spendable Balance: {displayCurrentLove.toLocaleString()} Love
             </span>
           </div>
 

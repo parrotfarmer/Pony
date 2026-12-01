@@ -151,7 +151,7 @@ const RankingsModalContent: React.FC<RankingsModalProps> = ({
                               +{stat.dailyReceived.toLocaleString()} <span className="text-[11px] opacity-70" style={{ color: theme.textColor }}>Love/day</span>
                             </span>
                             <span className="text-[11px] opacity-80" style={{ color: theme.textColor }}>
-                              {stat.totalReceived.toLocaleString()} total
+                              {Math.round(stat.pony.totalOverallLove ?? stat.totalReceived).toLocaleString()} total
                             </span>
                         </div>
                     </div>

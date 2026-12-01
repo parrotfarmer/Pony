@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { PonyNode, WebConnection, ConnectionType, CustomStatus } from '../types/pony';
 import { 
   calculatePonyDailyRate, 
-  calculatePonyAccumulatedLove, 
   calculateLoveFlowStats,
   generateHarvestTimeline,
   hasMagicAndAccountingAccess,
@@ -333,19 +332,28 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   );
 
   const dailyTotalProduced = currentPonyFlowStats?.dailyProduced ?? calculatePonyDailyRate(pony, statuses);
-  const totalProduced = currentPonyFlowStats?.totalProduced ?? calculatePonyAccumulatedLove(pony, targetDate, statuses, livePulseTick);
   const dailyIncomeReceived = currentPonyFlowStats?.dailyReceived ?? 0;
 
   // 4 Main Requested Love Ledger Values
-  const totalOverallLove = (pony.totalOverallLove ?? Math.round(totalProduced)) + (pony.treatsReceived || 0);
-  const totalLoveSpent = pony.totalLoveSpent || 0;
-  const totalLoveGiven = pony.totalLoveGiven || 0;
-  const currentLoveTotal = pony.currentLoveTotal !== undefined ? pony.currentLoveTotal : Math.max(0, totalOverallLove - totalLoveSpent);
+  const rawOverallLove = pony.totalOverallLove ?? 0;
+  const totalOverallLove = Math.round(rawOverallLove + (pony.treatsReceived || 0));
+  const totalLoveSpent = Math.round(pony.totalLoveSpent || 0);
+  const totalLoveGiven = Math.round(pony.totalLoveGiven || 0);
+  const exactCurrentLove =
+    pony.currentLoveTotal !== undefined
+      ? pony.currentLoveTotal
+      : Math.max(0, rawOverallLove + (pony.treatsReceived || 0) - (pony.totalLoveSpent || 0));
+  const currentLoveTotal = Math.round(exactCurrentLove);
 
   // Viewer pony love values (for gifting)
-  const viewerTotalOverallLove = activeViewerPony ? ((activeViewerPony.totalOverallLove ?? 0) + (activeViewerPony.treatsReceived || 0)) : 0;
+  const viewerRawOverallLove = activeViewerPony ? (activeViewerPony.totalOverallLove ?? 0) : 0;
   const viewerTotalLoveSpent = activeViewerPony ? (activeViewerPony.totalLoveSpent || 0) : 0;
-  const viewerCurrentLove = activeViewerPony ? (activeViewerPony.currentLoveTotal !== undefined ? activeViewerPony.currentLoveTotal : Math.max(0, viewerTotalOverallLove - viewerTotalLoveSpent)) : 0;
+  const viewerExactCurrentLove = activeViewerPony
+    ? (activeViewerPony.currentLoveTotal !== undefined
+        ? activeViewerPony.currentLoveTotal
+        : Math.max(0, viewerRawOverallLove + (activeViewerPony.treatsReceived || 0) - viewerTotalLoveSpent))
+    : 0;
+  const viewerCurrentLove = Math.round(viewerExactCurrentLove);
 
   // Today's date string for daily gift tracking (resets at midnight)
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
@@ -370,8 +378,8 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
     const freeAmount = 100;
     const updatedRecipient: PonyNode = {
       ...pony,
-      totalOverallLove: totalOverallLove + freeAmount,
-      currentLoveTotal: currentLoveTotal + freeAmount,
+      totalOverallLove: rawOverallLove + freeAmount,
+      currentLoveTotal: exactCurrentLove + freeAmount,
     };
 
     onUpdatePony(updatedRecipient);
@@ -390,23 +398,23 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   const handleSendGift = (amount: number) => {
     if (!activeViewerPony || activeViewerPony.id === pony.id) return;
     if (amount <= 0) return;
-    if (viewerCurrentLove < amount) {
-      alert(`You need ${amount - viewerCurrentLove} more Love to send this gift.`);
+    if (viewerExactCurrentLove < amount) {
+      alert(`You need ${Math.ceil(amount - viewerExactCurrentLove)} more Love to send this gift.`);
       return;
     }
 
     // 1. Deduct from viewer pony (gifts do NOT increase totalLoveSpent, which only tracks purchases)
     const updatedViewer: PonyNode = {
       ...activeViewerPony,
-      currentLoveTotal: viewerCurrentLove - amount,
+      currentLoveTotal: Math.max(0, viewerExactCurrentLove - amount),
       totalLoveGiven: (activeViewerPony.totalLoveGiven || 0) + amount,
     };
 
-    // 2. Add to recipient pony
+    // 2. Add to recipient pony (without folding treatsReceived into totalOverallLove)
     const updatedRecipient: PonyNode = {
       ...pony,
-      totalOverallLove: totalOverallLove + amount,
-      currentLoveTotal: currentLoveTotal + amount,
+      totalOverallLove: rawOverallLove + amount,
+      currentLoveTotal: exactCurrentLove + amount,
     };
 
     onUpdatePony(updatedViewer);

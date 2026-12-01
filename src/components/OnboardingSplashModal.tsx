@@ -104,6 +104,8 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
     if (!ponyName.trim()) return;
 
     const defaultStatusId = getSortedStatuses(statuses)[0]?.id || 'active';
+    const nowIso = new Date().toISOString();
+    const todayDate = nowIso.split('T')[0];
 
     const newPony: PonyNode = {
       id: `pony-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -118,9 +120,13 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
       x: Math.round(450 + (Math.random() - 0.5) * 250),
       y: Math.round(300 + (Math.random() - 0.5) * 180),
       loveRatePerDay: DEFAULT_PONY_CAPACITY,
-      startDate: new Date().toISOString().split('T')[0],
+      startDate: todayDate,
       customDaysOverride: null,
       status: defaultStatusId,
+      totalOverallLove: 0,
+      currentLoveTotal: 0,
+      lastAccruedDate: todayDate,
+      lastAccruedAt: nowIso,
       ownerId: user.uid,
       ownerName: user.displayName || user.email?.split('@')[0] || 'Community Member',
       customData: {},

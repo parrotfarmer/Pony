@@ -18,6 +18,7 @@ interface NavbarProps {
   ponies: PonyNode[];
   onSelectPony: (id: string) => void;
   onOpenProfile?: (id: string) => void;
+  onOpenDownloads?: () => void;
   onOpenRankings?: () => void;
   onOpenBulkEditor: () => void;
   onOpenAddModal: () => void;
@@ -38,6 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   ponies,
   onSelectPony,
   onOpenProfile,
+  onOpenDownloads,
   onOpenRankings,
   onOpenBulkEditor,
   onOpenAddModal,
@@ -223,6 +225,15 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="sm:hidden">Admin</span>
             </button>
           )}
+
+          <button
+            onClick={onOpenDownloads}
+            className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-xl font-bold text-[11px] sm:text-xs shadow transition-all cursor-pointer border theme-border-hover shrink-0"
+            style={{ backgroundColor: theme.buttonColor, color: theme.buttonTextColor, borderColor: effectiveBorderColor }}
+            title="Downloads"
+          >
+            <span>Downloads</span>
+          </button>
 
           <button
             onClick={onOpenRankings}
