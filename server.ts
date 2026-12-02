@@ -91,6 +91,9 @@ const dailyFreeGiftsByUid = new Map<string, Record<string, string>>();
 const connectedPoniesByUid = new Map<string, string[]>();
 const themeByUid = new Map<string, BookmarkletThemeSummary>();
 const syncedTokenCache = new Map<string, { uid: string; expiresAt: number }>();
+const ONLINE_TTL_MS = 3 * 60 * 1000;
+const onlinePoniesById = new Map<string, number>();
+const verifiedOwnershipCache = new Map<string, { owned: boolean; expiresAt: number }>();
 
 function getTodayUtcDateStr(): string {
   return new Date().toISOString().split('T')[0];
@@ -346,6 +349,66 @@ async function verifyPonyOwnership(uid: string, ponyId: string): Promise<boolean
   }
 }
 
+async function verifyPonyOwnershipCached(uid: string, ponyId: string): Promise<boolean> {
+  if (!uid || !ponyId || !VALID_ID_RE.test(ponyId)) return false;
+  const cacheKey = `${uid}:${ponyId}`;
+  const cached = verifiedOwnershipCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.owned;
+  }
+  const owned = await verifyPonyOwnership(uid, ponyId);
+  verifiedOwnershipCache.set(cacheKey, { owned, expiresAt: Date.now() + 5 * 60 * 1000 });
+  if (verifiedOwnershipCache.size > 500) {
+    const firstKey = verifiedOwnershipCache.keys().next().value;
+    if (firstKey) verifiedOwnershipCache.delete(firstKey);
+  }
+  return owned;
+}
+
+function markPonyOnline(ponyId: string): void {
+  if (!ponyId || !VALID_ID_RE.test(ponyId)) return;
+  const now = Date.now();
+  onlinePoniesById.set(ponyId, now);
+  if (onlinePoniesById.size > 1000) {
+    for (const [id, seenAt] of onlinePoniesById.entries()) {
+      if (now - seenAt > ONLINE_TTL_MS) {
+        onlinePoniesById.delete(id);
+      }
+    }
+  }
+}
+
+function getActiveOnlinePonyIds(): string[] {
+  const now = Date.now();
+  const online: string[] = [];
+  for (const [pid, lastSeen] of onlinePoniesById.entries()) {
+    if (now - lastSeen <= ONLINE_TTL_MS) {
+      online.push(pid);
+    } else {
+      onlinePoniesById.delete(pid);
+    }
+  }
+  return online;
+}
+
+function getOnlineConnectedPonyIds(uid: string): string[] {
+  const connected = connectedPoniesByUid.get(uid) || [];
+  if (connected.length === 0) return [];
+  const now = Date.now();
+  const online: string[] = [];
+  for (const pid of connected) {
+    const lastSeen = onlinePoniesById.get(pid);
+    if (typeof lastSeen === 'number') {
+      if (now - lastSeen <= ONLINE_TTL_MS) {
+        online.push(pid);
+      } else {
+        onlinePoniesById.delete(pid);
+      }
+    }
+  }
+  return online;
+}
+
 function isAllowedBookmarkletOrigin(origin: string | undefined, hostHeader: string | undefined): boolean {
   if (!origin) return false;
   try {
@@ -381,16 +444,22 @@ function applyBookmarkletCors(req: Request, res: Response, next: NextFunction) {
 }
 
 function queueFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTargetPonyId: unknown, rawColor: unknown) {
-  if (!payload.ponyId || !VALID_ID_RE.test(payload.ponyId)) return null;
-
   const username = typeof rawUsername === 'string' ? rawUsername.trim().slice(0, 128) : '';
   if (!username) return null;
 
-  const targetPonyId =
+  let targetPonyId =
     typeof rawTargetPonyId === 'string' && VALID_ID_RE.test(rawTargetPonyId.trim())
       ? rawTargetPonyId.trim()
       : '';
-  if (!targetPonyId || targetPonyId === payload.ponyId) return null;
+
+  if (!targetPonyId) {
+    const found = cachedRegisteredPonies.find(
+      (p) => p.name.trim().toLowerCase() === username.toLowerCase()
+    );
+    if (found) targetPonyId = found.id;
+  }
+
+  if (!targetPonyId || (payload.ponyId && targetPonyId === payload.ponyId)) return null;
 
   const color =
     typeof rawColor === 'string' && HEX_COLOR_RE.test(rawColor.trim())
@@ -400,7 +469,7 @@ function queueFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTarget
   const event: PendingFriendEvent = {
     id: crypto.randomUUID(),
     uid: payload.uid,
-    sourcePonyId: payload.ponyId,
+    sourcePonyId: payload.ponyId || '',
     username,
     targetPonyId,
     color,
@@ -411,7 +480,7 @@ function queueFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTarget
   const filtered = existing.filter(
     (item) =>
       !(
-        item.username.toLowerCase() === username.toLowerCase() &&
+        item.username.toLowerCase() === username.toLowerCase() ||
         item.targetPonyId === targetPonyId
       )
   );
@@ -420,6 +489,66 @@ function queueFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTarget
     filtered.splice(0, filtered.length - 100);
   }
   pendingFriendsByUid.set(payload.uid, filtered);
+
+  // Optimistically add to connected ponies for this user
+  const userConns = connectedPoniesByUid.get(payload.uid) || [];
+  if (!userConns.includes(targetPonyId)) {
+    connectedPoniesByUid.set(payload.uid, [...userConns, targetPonyId]);
+  }
+
+  savePersistentBookmarkletState();
+  return event;
+}
+
+function queueRemoveFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTargetPonyId: unknown) {
+  const username = typeof rawUsername === 'string' ? rawUsername.trim().slice(0, 128) : '';
+  let targetPonyId =
+    typeof rawTargetPonyId === 'string' && VALID_ID_RE.test(rawTargetPonyId.trim())
+      ? rawTargetPonyId.trim()
+      : '';
+
+  if (!targetPonyId && username) {
+    const found = cachedRegisteredPonies.find(
+      (p) => p.name.trim().toLowerCase() === username.toLowerCase()
+    );
+    if (found) targetPonyId = found.id;
+  }
+
+  if (!targetPonyId) return null;
+
+  const event: PendingFriendEvent = {
+    id: crypto.randomUUID(),
+    uid: payload.uid,
+    sourcePonyId: payload.ponyId || '',
+    username,
+    targetPonyId,
+    color: '#remove#',
+    timestamp: Date.now(),
+  };
+
+  const existing = pendingFriendsByUid.get(payload.uid) || [];
+  const filtered = existing.filter(
+    (item) =>
+      !(
+        item.targetPonyId === targetPonyId ||
+        (username && item.username.toLowerCase() === username.toLowerCase())
+      )
+  );
+  filtered.push(event);
+  if (filtered.length > 100) {
+    filtered.splice(0, filtered.length - 100);
+  }
+  pendingFriendsByUid.set(payload.uid, filtered);
+
+  // Optimistically remove from connected ponies for this user
+  const userConns = connectedPoniesByUid.get(payload.uid) || [];
+  if (userConns.includes(targetPonyId)) {
+    connectedPoniesByUid.set(
+      payload.uid,
+      userConns.filter((id) => id !== targetPonyId)
+    );
+  }
+
   savePersistentBookmarkletState();
   return event;
 }
@@ -435,14 +564,24 @@ function attemptQueueFreeGift(
   event?: PendingGiftEvent;
   dailyFreeGifts?: Record<string, string>;
 } {
-  if (!payload.ponyId || !VALID_ID_RE.test(payload.ponyId)) {
-    return { status: 'invalid', reason: 'No source pony linked to sync token' };
-  }
-  const targetPonyId =
+  const sourcePonyId =
+    payload.ponyId && VALID_ID_RE.test(payload.ponyId)
+      ? payload.ponyId
+      : `user_${payload.uid}`;
+
+  let targetPonyId =
     typeof rawTargetPonyId === 'string' && VALID_ID_RE.test(rawTargetPonyId.trim())
       ? rawTargetPonyId.trim()
       : '';
-  if (!targetPonyId || targetPonyId === payload.ponyId) {
+
+  if (!targetPonyId && typeof rawUsername === 'string') {
+    const found = cachedRegisteredPonies.find(
+      (p) => p.name.trim().toLowerCase() === (rawUsername as string).trim().toLowerCase()
+    );
+    if (found) targetPonyId = found.id;
+  }
+
+  if (!targetPonyId || targetPonyId === sourcePonyId) {
     return { status: 'invalid', reason: 'Invalid target pony' };
   }
 
@@ -453,7 +592,7 @@ function attemptQueueFreeGift(
     '';
 
   const today = getTodayUtcDateStr();
-  const pairKey = `${payload.ponyId}__${targetPonyId}`;
+  const pairKey = `${sourcePonyId}__${targetPonyId}`;
   const uidCooldowns = dailyFreeGiftsByUid.get(payload.uid) || {};
   const existingQueue = pendingGiftsByUid.get(payload.uid) || [];
 
@@ -461,7 +600,7 @@ function attemptQueueFreeGift(
     uidCooldowns[pairKey] === today ||
     existingQueue.some(
       (ev) =>
-        ev.sourcePonyId === payload.ponyId &&
+        ev.sourcePonyId === sourcePonyId &&
         ev.targetPonyId === targetPonyId &&
         ev.dateStr === today
     );
@@ -474,14 +613,14 @@ function attemptQueueFreeGift(
     return {
       status: 'already_sent',
       dateStr: today,
-      dailyFreeGifts: getScopedDailyGiftsForPony(payload.uid, payload.ponyId),
+      dailyFreeGifts: getScopedDailyGiftsForPony(payload.uid, sourcePonyId),
     };
   }
 
   const giftEvent: PendingGiftEvent = {
     id: crypto.randomUUID(),
     uid: payload.uid,
-    sourcePonyId: payload.ponyId,
+    sourcePonyId,
     targetPonyId,
     username,
     amount: DAILY_FREE_GIFT_AMOUNT,
@@ -499,7 +638,7 @@ function attemptQueueFreeGift(
     status: 'ok',
     dateStr: today,
     event: giftEvent,
-    dailyFreeGifts: getScopedDailyGiftsForPony(payload.uid, payload.ponyId),
+    dailyFreeGifts: getScopedDailyGiftsForPony(payload.uid, sourcePonyId),
   };
 }
 
@@ -512,7 +651,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Public registered ponies directory (+ optional token-scoped connected IDs & theme) for bookmarklet lookup
+  // Public registered ponies directory (+ optional token-scoped connected IDs, online IDs & theme) for bookmarklet lookup
   app.options('/api/registered-ponies', applyBookmarkletCors);
   app.get('/api/registered-ponies', applyBookmarkletCors, async (req, res) => {
     if (Date.now() - lastFirestoreFetchAt > 10_000 || cachedRegisteredPonies.length === 0) {
@@ -520,14 +659,22 @@ async function startServer() {
     }
     const token = typeof req.query.token === 'string' ? req.query.token : '';
     const verified = token ? verifySyncToken(token) : null;
+    if (verified && verified.ponyId && req.query.ptLoggedIn === '1') {
+      markPonyOnline(verified.ponyId);
+    }
+    const allOnlinePonyIds = getActiveOnlinePonyIds();
     res.json({
       ponies: cachedRegisteredPonies,
       todayStr: getTodayUtcDateStr(),
+      onlinePonyIds: allOnlinePonyIds,
       ...(verified
         ? {
             connectedPonyIds: connectedPoniesByUid.get(verified.uid) || [],
             theme: themeByUid.get(verified.uid) || null,
-            dailyFreeGifts: getScopedDailyGiftsForPony(verified.uid, verified.ponyId),
+            dailyFreeGifts: getScopedDailyGiftsForPony(
+              verified.uid,
+              verified.ponyId || `user_${verified.uid}`
+            ),
           }
         : {}),
     });
@@ -575,6 +722,11 @@ async function startServer() {
       connectedPoniesByUid.set(uid, connIds);
     }
 
+    const sourcePonyId = typeof req.body?.sourcePonyId === 'string' ? req.body.sourcePonyId.trim() : '';
+    if (sourcePonyId && VALID_ID_RE.test(sourcePonyId) && (await verifyPonyOwnershipCached(uid, sourcePonyId))) {
+      markPonyOnline(sourcePonyId);
+    }
+
     if (req.body?.theme && typeof req.body.theme === 'object') {
       const t = req.body.theme as Record<string, unknown>;
       themeByUid.set(uid, {
@@ -593,6 +745,32 @@ async function startServer() {
 
     savePersistentBookmarkletState();
     res.json({ ok: true, count: sanitized.length });
+  });
+
+  // Presence heartbeat from signed-in Pony Network users
+  app.post('/api/pony-friends/presence', async (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const uid = await verifyFirebaseIdToken(idToken);
+    if (!uid) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    const sourcePonyId = typeof req.body?.sourcePonyId === 'string' ? req.body.sourcePonyId.trim() : '';
+    if (!sourcePonyId || !VALID_ID_RE.test(sourcePonyId)) {
+      res.status(400).json({ error: 'Invalid sourcePonyId' });
+      return;
+    }
+
+    const isOwner = await verifyPonyOwnershipCached(uid, sourcePonyId);
+    if (!isOwner) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+
+    markPonyOnline(sourcePonyId);
+    res.json({ ok: true });
   });
 
   // Issue a scoped HMAC bookmarklet sync token for the signed-in user
@@ -664,6 +842,46 @@ async function startServer() {
     res.status(200).send(gif);
   });
 
+  // Receive friend-remove event from Pony Friends bookmarklet (POST JSON/text or GET image beacon)
+  app.options('/api/remove-friend', applyBookmarkletCors);
+  app.post('/api/remove-friend', applyBookmarkletCors, (req, res) => {
+    let body = req.body;
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        res.status(400).json({ error: 'Invalid JSON body' });
+        return;
+      }
+    }
+
+    const token = typeof body?.token === 'string' ? body.token : '';
+    const verified = verifySyncToken(token);
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or missing sync token' });
+      return;
+    }
+
+    const queued = queueRemoveFriendEvent(verified, body?.username, body?.targetPonyId);
+    if (!queued) {
+      res.status(400).json({ error: 'Target pony not found' });
+      return;
+    }
+    res.json({ ok: true, queuedId: queued.id });
+  });
+
+  app.get('/api/remove-friend', applyBookmarkletCors, (req, res) => {
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const verified = verifySyncToken(token);
+    if (verified) {
+      queueRemoveFriendEvent(verified, req.query.username, req.query.targetPonyId);
+    }
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(gif);
+  });
+
   // Receive daily free gift event from Pony Friends bookmarklet (POST JSON or GET image beacon)
   app.options('/api/send-free-gift', applyBookmarkletCors);
   app.post('/api/send-free-gift', applyBookmarkletCors, async (req, res) => {
@@ -684,7 +902,13 @@ async function startServer() {
       return;
     }
 
-    const targetId = typeof body?.targetPonyId === 'string' ? body.targetPonyId.trim() : '';
+    let targetId = typeof body?.targetPonyId === 'string' ? body.targetPonyId.trim() : '';
+    if (!targetId && typeof body?.username === 'string') {
+      const found = cachedRegisteredPonies.find(
+        (p) => p.name.trim().toLowerCase() === (body.username as string).trim().toLowerCase()
+      );
+      if (found) targetId = found.id;
+    }
     if (targetId && !cachedRegisteredPonies.some((p) => p.id === targetId)) {
       await fetchPoniesFromFirestoreRest();
     }
@@ -714,7 +938,13 @@ async function startServer() {
   app.get('/api/send-free-gift', applyBookmarkletCors, async (req, res) => {
     const token = typeof req.query.token === 'string' ? req.query.token : '';
     const verified = verifySyncToken(token);
-    const targetId = typeof req.query.targetPonyId === 'string' ? req.query.targetPonyId.trim() : '';
+    let targetId = typeof req.query.targetPonyId === 'string' ? req.query.targetPonyId.trim() : '';
+    if (!targetId && typeof req.query.username === 'string') {
+      const found = cachedRegisteredPonies.find(
+        (p) => p.name.trim().toLowerCase() === (req.query.username as string).trim().toLowerCase()
+      );
+      if (found) targetId = found.id;
+    }
     if (verified && targetId) {
       if (!cachedRegisteredPonies.some((p) => p.id === targetId)) {
         await fetchPoniesFromFirestoreRest();

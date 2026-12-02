@@ -25,20 +25,32 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   const [syncToken, setSyncToken] = useState<string>('');
   const [copied, setCopied] = useState(false);
 
-  const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const appOrigin = typeof window !== 'undefined'
+    ? window.location.href.split('?')[0].split('#')[0].replace(/\/index\.html$/i, '')
+    : '';
+
+  const userOwnedPonies = useMemo(() => {
+    return user ? ponies.filter((p) => p.ownerId === user.uid) : [];
+  }, [ponies, user]);
+
+  const effectiveSourcePonyId = useMemo(() => {
+    return currentUserPony?.id || userOwnedPonies[0]?.id || '';
+  }, [currentUserPony, userOwnedPonies]);
 
   const connectedPonyIds = useMemo(() => {
-    if (!currentUserPony) return [];
+    const userOwnedIds = new Set(userOwnedPonies.map((p) => p.id));
+    if (currentUserPony) userOwnedIds.add(currentUserPony.id);
+    if (userOwnedIds.size === 0) return [];
     const ids: string[] = [];
     for (const c of connections) {
-      if (c.source === currentUserPony.id && c.target !== currentUserPony.id) {
+      if (userOwnedIds.has(c.source) && !userOwnedIds.has(c.target)) {
         ids.push(c.target);
-      } else if (c.target === currentUserPony.id && c.source !== currentUserPony.id) {
+      } else if (userOwnedIds.has(c.target) && !userOwnedIds.has(c.source)) {
         ids.push(c.source);
       }
     }
     return Array.from(new Set(ids));
-  }, [connections, currentUserPony]);
+  }, [connections, currentUserPony, userOwnedPonies]);
 
   useEffect(() => {
     if (!isOpen || !user) {
@@ -56,7 +68,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
-          body: JSON.stringify({ sourcePonyId: currentUserPony?.id || '' }),
+          body: JSON.stringify({ sourcePonyId: effectiveSourcePonyId }),
         });
         if (!res.ok) return;
         const data = (await res.json()) as { token?: string };
@@ -78,8 +90,9 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   const effectiveBorderHoverColor = theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor;
 
   const scopedDailyFreeGifts = useMemo(() => {
-    if (!currentUserPony) return {};
-    const prefix = `${currentUserPony.id}__`;
+    const srcId = effectiveSourcePonyId || currentUserPony?.id;
+    if (!srcId) return {};
+    const prefix = `${srcId}__`;
     const map: Record<string, string> = {};
     for (const [k, v] of Object.entries(dailyFreeGifts || {})) {
       if (k.startsWith(prefix) && typeof v === 'string' && v) {
@@ -88,13 +101,13 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
       }
     }
     return map;
-  }, [dailyFreeGifts, currentUserPony]);
+  }, [dailyFreeGifts, effectiveSourcePonyId, currentUserPony]);
 
   const bookmarkletHref = useMemo(() => {
     return buildPonyFriendsBookmarklet({
       appOrigin,
       syncToken,
-      sourcePonyId: currentUserPony?.id || '',
+      sourcePonyId: effectiveSourcePonyId,
       registeredPonies: ponies.map((p) => ({ id: p.id, name: p.name })),
       connectedPonyIds,
       dailyFreeGifts: scopedDailyFreeGifts,
@@ -110,7 +123,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   }, [
     appOrigin,
     syncToken,
-    currentUserPony?.id,
+    effectiveSourcePonyId,
     ponies,
     connectedPonyIds,
     scopedDailyFreeGifts,

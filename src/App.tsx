@@ -79,6 +79,8 @@ export default function App() {
   } = useSettings();
   const [todayStr, setTodayStr] = useState<string>(() => new Date().toISOString().split('T')[0]);
 
+
+
   // 1. Core State
   const [ponies, setPonies] = useState<PonyNode[]>(() => {
     try {
@@ -1605,6 +1607,46 @@ export default function App() {
     [connections, user, ponies, isAdmin, runTimeBasedAccrual, persistAccruedBalancesToFirestore]
   );
 
+  const handleDeleteConnection = useCallback((connId: string) => {
+    if (!user || !db) {
+      setIsAuthModalOpen(true);
+      return;
+    }
+    const { ponies: settledPonies } = reconcilePoniesAccrual(
+      latestPoniesRef.current,
+      latestConnectionsRef.current,
+      latestStatusesRef.current,
+      Date.now()
+    );
+    const connToDelete = latestConnectionsRef.current.find((c) => c.id === connId);
+    setConnections((prevConns) => prevConns.filter((c) => c.id !== connId));
+
+    if (connToDelete) {
+      const modifiedPonies: PonyNode[] = [];
+      const nextPonies = settledPonies.map((p) => {
+        if (p.id === connToDelete.source || p.id === connToDelete.target) {
+          const otherId = p.id === connToDelete.source ? connToDelete.target : connToDelete.source;
+          const updatedSplits = (p.loveSplits || []).filter((s) => s.recipientId !== otherId);
+          const updated: PonyNode = {
+            ...p,
+            loveSplits: updatedSplits.length > 0 ? updatedSplits : undefined,
+            targetRecipientId: p.targetRecipientId === otherId ? null : p.targetRecipientId,
+          };
+          modifiedPonies.push(updated);
+          return updated;
+        }
+        return p;
+      });
+      latestPoniesRef.current = nextPonies;
+      setPonies(nextPonies);
+      modifiedPonies.forEach((mp) => queuePonySync(mp, true));
+    }
+
+    deleteDoc(doc(db, 'connections', connId)).catch((err) => {
+      console.warn('Firestore delete connection error:', err);
+    });
+  }, [user, queuePonySync]);
+
   // Navigate directly to a registered pony profile when opened from the Pony Friends bookmarklet (?pony=... or ?ponyName=...)
   const handledDeepLinkRef = useRef(false);
   useEffect(() => {
@@ -1648,21 +1690,22 @@ export default function App() {
       avatarIcon: p.avatarIcon && !p.avatarIcon.startsWith('data:image') ? p.avatarIcon : '💖',
       ownerName: p.ownerName || '',
     }));
-    const connectedPonyIds = currentUserPony
-      ? Array.from(
-          new Set(
-            connections
-              .map((c) =>
-                c.source === currentUserPony.id && c.target !== currentUserPony.id
-                  ? c.target
-                  : c.target === currentUserPony.id && c.source !== currentUserPony.id
-                    ? c.source
-                    : ''
-              )
-              .filter(Boolean)
+    const userOwnedPonies = ponies.filter((p) => p.ownerId === user.uid);
+    const userOwnedIds = new Set(userOwnedPonies.map((p) => p.id));
+    if (currentUserPony) userOwnedIds.add(currentUserPony.id);
+    const connectedPonyIds = Array.from(
+      new Set(
+        connections
+          .map((c) =>
+            userOwnedIds.has(c.source) && !userOwnedIds.has(c.target)
+              ? c.target
+              : userOwnedIds.has(c.target) && !userOwnedIds.has(c.source)
+                ? c.source
+                : ''
           )
-        )
-      : [];
+          .filter(Boolean)
+      )
+    );
     const syncTheme = {
       bgColor: theme.bgColor,
       textColor: theme.textColor,
@@ -1700,6 +1743,7 @@ export default function App() {
               Authorization: `Bearer ${idToken}`,
             },
             body: JSON.stringify({
+              sourcePonyId: currentUserPony?.id || '',
               ponies: summary,
               connectedPonyIds,
               dailyFreeGifts: scopedDailyGifts,
@@ -1718,9 +1762,41 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [user, isFirestorePoniesReady, isFirestoreConnsReady, ponies, connections, currentUserPony, dailyFreeGifts, theme]);
 
+  // Periodically report Pony Network presence for the signed-in user's pony so bookmarklet friends can detect logins
+  useEffect(() => {
+    if (!user || !currentUserPony?.id) return;
+    let cancelled = false;
+    const sendPresence = async () => {
+      if (cancelled) return;
+      try {
+        const idToken = await user.getIdToken();
+        await fetch('/api/pony-friends/presence', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ sourcePonyId: currentUserPony.id }),
+        });
+      } catch {
+        // Ignore transient errors
+      }
+    };
+    void sendPresence();
+    const interval = setInterval(() => {
+      void sendPresence();
+    }, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [user, currentUserPony?.id]);
+
   // Automatically connect registered ponies & apply daily free gifts confirmed via the Pony Friends bookmarklet
   const handleCreateConnectionRef = useRef(handleCreateConnection);
   handleCreateConnectionRef.current = handleCreateConnection;
+  const handleDeleteConnectionRef = useRef(handleDeleteConnection);
+  handleDeleteConnectionRef.current = handleDeleteConnection;
   const handleUpdatePonyRef = useRef(handleUpdatePony);
   handleUpdatePonyRef.current = handleUpdatePony;
   const dailyFreeGiftsRef = useRef(dailyFreeGifts);
@@ -1773,6 +1849,7 @@ export default function App() {
             sourcePonyId?: string;
             username: string;
             targetPonyId?: string;
+            color?: string;
           }>;
           giftEvents?: Array<{
             id: string;
@@ -1801,26 +1878,38 @@ export default function App() {
           if (!ev || !ev.id) continue;
 
           // Strictly verify the source pony belongs to the currently authenticated user (never auto-connect someone else's pony)
-          const sourcePony = ev.sourcePonyId
+          const sourcePony = (ev.sourcePonyId
             ? currentPonies.find((p) => p.id === ev.sourcePonyId && p.ownerId === user.uid)
-            : undefined;
+            : undefined) || (currentUserPony?.ownerId === user.uid ? currentUserPony : undefined) || currentPonies.find((p) => p.ownerId === user.uid);
 
           if (!sourcePony) {
             ackIds.push(ev.id);
             continue;
           }
 
-          // Require explicit targetPonyId matching the exact username to prevent accidental name collisions
           const normalizedUsername = (ev.username || '').trim().toLowerCase();
           const matchedTarget = ev.targetPonyId
-            ? currentPonies.find(
-                (p) =>
-                  p.id === ev.targetPonyId &&
-                  (!normalizedUsername || p.name.trim().toLowerCase() === normalizedUsername)
-              )
-            : undefined;
+            ? currentPonies.find((p) => p.id === ev.targetPonyId)
+            : currentPonies.find(
+                (p) => (!normalizedUsername || p.name.trim().toLowerCase() === normalizedUsername)
+              );
 
           if (!matchedTarget || matchedTarget.id === sourcePony.id) {
+            ackIds.push(ev.id);
+            continue;
+          }
+
+          if (ev.color === '#remove#') {
+            const pairKey = [sourcePony.id, matchedTarget.id].sort().join('--');
+            const conn = currentConns.find(
+              (c) =>
+                (c.source === sourcePony.id && c.target === matchedTarget.id) ||
+                (c.target === sourcePony.id && c.source === matchedTarget.id)
+            );
+            if (conn) {
+              handleDeleteConnectionRef.current(conn.id);
+              existingPairs.delete(pairKey);
+            }
             ackIds.push(ev.id);
             continue;
           }
@@ -1841,27 +1930,31 @@ export default function App() {
           if (!gev || !gev.id) continue;
           const processedGiftId = `gift:${gev.id}`;
 
-          const giftSourcePony: PonyNode | undefined = gev.sourcePonyId
-            ? currentPonies.find((p) => p.id === gev.sourcePonyId && p.ownerId === user.uid)
-            : undefined;
+          const giftSourcePony: PonyNode | undefined =
+            (gev.sourcePonyId
+              ? currentPonies.find((p) => p.id === gev.sourcePonyId && p.ownerId === user.uid)
+              : undefined) ||
+            (currentUserPony?.ownerId === user.uid ? currentUserPony : undefined) ||
+            currentPonies.find((p) => p.ownerId === user.uid);
 
-          if (!giftSourcePony) {
-            ackGiftIds.push(gev.id);
-            continue;
-          }
-
+          const normalizedGiftUsername = (gev.username || '').trim().toLowerCase();
           const giftTargetPony: PonyNode | undefined = gev.targetPonyId
-            ? currentPonies.find((p) => p.id === gev.targetPonyId && p.id !== giftSourcePony.id)
-            : undefined;
+            ? currentPonies.find((p) => p.id === gev.targetPonyId && (!giftSourcePony || p.id !== giftSourcePony.id))
+            : currentPonies.find(
+                (p) =>
+                  (!giftSourcePony || p.id !== giftSourcePony.id) &&
+                  (!normalizedGiftUsername || p.name.trim().toLowerCase() === normalizedGiftUsername)
+              );
 
           if (!giftTargetPony) {
             ackGiftIds.push(gev.id);
             continue;
           }
 
+          const effectiveSourceId: string = giftSourcePony?.id || gev.sourcePonyId || `user_${user.uid}`;
           const dateKey = gev.dateStr || new Date().toISOString().split('T')[0];
-          const mapKey = `${giftSourcePony.id}__${giftTargetPony.id}`;
-          const legacyKey = `pony_free_gift_${giftSourcePony.id}_${giftTargetPony.id}`;
+          const mapKey = `${effectiveSourceId}__${giftTargetPony.id}`;
+          const legacyKey = `pony_free_gift_${effectiveSourceId}_${giftTargetPony.id}`;
           let alreadyGiftedToday = dailyFreeGiftsRef.current[mapKey] === dateKey;
           if (!alreadyGiftedToday) {
             try {
@@ -1882,13 +1975,18 @@ export default function App() {
             const baseCurrent = Math.max(exactCurrent, rawDoc?.currentLoveTotal ?? 0);
             const freeAmount = typeof gev.amount === 'number' && gev.amount > 0 ? gev.amount : 100;
 
-            handleUpdatePonyRef.current({
+            const updatedTarget: PonyNode = {
               ...giftTargetPony,
               totalOverallLove: baseOverall + freeAmount,
               currentLoveTotal: baseCurrent + freeAmount,
-            });
+            };
+            handleUpdatePonyRef.current(updatedTarget);
+            queuePonySync(updatedTarget, true);
+
             dailyFreeGiftsRef.current = { ...dailyFreeGiftsRef.current, [mapKey]: dateKey };
-            recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
+            if (giftSourcePony) {
+              recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
+            }
             try {
               localStorage.setItem(legacyKey, dateKey);
             } catch {}
@@ -1896,7 +1994,9 @@ export default function App() {
           } else if (!processedSet.has(processedGiftId)) {
             if (dailyFreeGiftsRef.current[mapKey] !== dateKey) {
               dailyFreeGiftsRef.current = { ...dailyFreeGiftsRef.current, [mapKey]: dateKey };
-              recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
+              if (giftSourcePony) {
+                recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
+              }
             }
             processedSet.add(processedGiftId);
           }
@@ -1948,46 +2048,6 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [user, currentUserPony, isFirestorePoniesReady, isFirestoreConnsReady]);
-
-  const handleDeleteConnection = useCallback((connId: string) => {
-    if (!user || !db) {
-      setIsAuthModalOpen(true);
-      return;
-    }
-    const { ponies: settledPonies } = reconcilePoniesAccrual(
-      latestPoniesRef.current,
-      latestConnectionsRef.current,
-      latestStatusesRef.current,
-      Date.now()
-    );
-    const connToDelete = latestConnectionsRef.current.find((c) => c.id === connId);
-    setConnections((prevConns) => prevConns.filter((c) => c.id !== connId));
-
-    if (connToDelete) {
-      const modifiedPonies: PonyNode[] = [];
-      const nextPonies = settledPonies.map((p) => {
-        if (p.id === connToDelete.source || p.id === connToDelete.target) {
-          const otherId = p.id === connToDelete.source ? connToDelete.target : connToDelete.source;
-          const updatedSplits = (p.loveSplits || []).filter((s) => s.recipientId !== otherId);
-          const updated: PonyNode = {
-            ...p,
-            loveSplits: updatedSplits.length > 0 ? updatedSplits : undefined,
-            targetRecipientId: p.targetRecipientId === otherId ? null : p.targetRecipientId,
-          };
-          modifiedPonies.push(updated);
-          return updated;
-        }
-        return p;
-      });
-      latestPoniesRef.current = nextPonies;
-      setPonies(nextPonies);
-      modifiedPonies.forEach((mp) => queuePonySync(mp, true));
-    }
-
-    deleteDoc(doc(db, 'connections', connId)).catch((err) => {
-      console.warn('Firestore delete connection error:', err);
-    });
-  }, [user, queuePonySync]);
 
   const handleResetNetwork = useCallback(async () => {
     if (!user || !authIsAdmin || !db) return;
