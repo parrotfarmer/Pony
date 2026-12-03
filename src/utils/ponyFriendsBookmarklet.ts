@@ -95,6 +95,7 @@ a.__ptRemovedPonies=a.__ptRemovedPonies||new Set();
 a.__ptSeenLineSigs=a.__ptSeenLineSigs||new WeakMap();
 a.__ptPendingEmptyLines=a.__ptPendingEmptyLines||new WeakSet();
 a.__ptInitialScanDone=Boolean(a.__ptInitialScanDone);
+a.__ptLoaded=Boolean(a.__ptLoaded);
 a.__ptLogName=a.__ptLogName||"PT Log";
 a.__ptLogParent=a.__ptLogParent||null;
 a.__ptTH=CFG.theme;
@@ -984,6 +985,7 @@ function openPtLogModal(noticeMsg,defaultName,pendingFile){
   }
 }
 function F(t){
+  if(!a.__ptLoaded)return;
   if(!(I||!x)&&!(!t&&!O)&&!(!t&&a.__ptAF.length===0)){
     var e=M();
     I=!0;
@@ -1324,7 +1326,7 @@ async function loadSavedFriendsFromFile(dir){
   }catch(e){}
 }
 function dt(){
-  Promise.all([Y("friends"),Y("dirHandle"),Y("addedFriends"),Y("highlightedFriends"),Y("registeredPonies"),Y("connectedPonies"),Y("dailyFreeGifts"),Y("notifSettings"),Y("notifiedToday"),Y("removedPonies"),Y("dirParentHandle"),Y("logFolderName")]).then(function(t){
+  Promise.all([Y("friends"),Y("dirHandle"),Y("addedFriends"),Y("highlightedFriends"),Y("registeredPonies"),Y("connectedPonies"),Y("dailyFreeGifts"),Y("notifSettings"),Y("notifiedToday"),Y("removedPonies"),Y("dirParentHandle"),Y("logFolderName")]).then(async function(t){
     var e=Array.isArray(t[0])?t[0]:null;
     if(t[1]&&(x=t[1],loadSavedFriendsFromFile(x)),t[10]&&(a.__ptLogParent=t[10]),typeof t[11]==="string"&&t[11].trim()&&(a.__ptLogName=t[11].trim()),x&&!a.__ptLogName&&x.name&&(a.__ptLogName=x.name),t[2]&&Array.isArray(t[2])&&(a.__ptAF=t[2]),t[3]&&typeof t[3]=="object"&&(a.__ptHF=t[3]),t[4]&&typeof t[4]=="object"){
       var keys=Object.keys(t[4]);
@@ -1362,6 +1364,10 @@ function dt(){
       a.__ptRemovedPonies=new Set(t[9]);
     }
     mergeDailyGifts(CFG.dailyFreeGifts);
+    if(x){
+      await loadSavedFriendsFromFile(x);
+    }
+    a.__ptLoaded=!0;
     if(e&&e.length>0){
       for(var n=a.__ptCF.slice(),r=0;r<e.length;r++){
         var i=e[r];
