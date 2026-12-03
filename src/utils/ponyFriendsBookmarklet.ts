@@ -130,7 +130,8 @@ function applyTheme(next){
     ".pt-fo-row:hover{border-color:var(--pt-border-hover);}"+
     ".pt-fo-btn-primary{background:var(--pt-btn);color:var(--pt-btn-text);border:1px solid var(--pt-border);}"+
     ".pt-fo-btn-secondary{background:var(--pt-bg);color:var(--pt-text);border:1px solid var(--pt-border);}"+
-    ".pt-fo-btn-primary:hover,.pt-fo-btn-secondary:hover{border-color:var(--pt-border-hover);opacity:0.92;}";
+    ".pt-fo-btn-primary:hover,.pt-fo-btn-secondary:hover{border-color:var(--pt-border-hover);opacity:0.92;}"+
+    ".chat-line-name,.chat-line-author,.chat-line-name-content,[class*='chat-line-name'],[class*='chat-line-author'],.chat-author{cursor:pointer;}";
   var tabAll=c("pt-fo-tab-all"),tabFriends=c("pt-fo-tab-friends");
   if(tabAll&&tabFriends){
     tabAll.style.background=h==="all"?th.buttonColor:th.bgColor;
@@ -1531,6 +1532,7 @@ function ut(t,e){
   var giftBusy=Boolean(rp&&a.__ptGFInFlight[rp.id]);
   var presenceDot=renderPresenceDot(rp);
   var regBanner="";
+  var isFriended=isSavedFriend(t.username);
   if(rp){
     var cdInfo=getDailyGiftCooldownInfo();
     var popupGiftRow=canGift
@@ -1545,7 +1547,7 @@ function ut(t,e){
       '<div style="font-size:11px;color:'+th.textColor+';margin-bottom:8px;display:flex;flex-direction:column;gap:6px;background:rgba(16,185,129,0.12);border:1px solid '+(connected?"rgba(34,197,94,0.5)":"rgba(16,185,129,0.35)")+';padding:6px 8px;border-radius:8px;">'+
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'+
           '<span style="display:flex;align-items:center;gap:6px;color:'+(connected?(isPonyOnline(rp)?"#4ade80":"#94a3b8"):"#34d399")+';font-weight:bold;">'+presenceDot+'<span>'+(connected?(isPonyOnline(rp)?"Online on Pony Network":"Offline on Pony Network"):"Registered Pony: "+H(rp.name))+'</span></span>'+
-          '<a id="pt-fo-popup-profile" href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" style="color:'+th.textColor+';font-weight:bold;text-decoration:underline;white-space:nowrap;">Profile</a>'+
+          '<a id="pt-fo-popup-profile" href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';padding:2px 8px;border-radius:5px;font-size:10px;font-weight:bold;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:3px;" title="Open '+H(rp.name)+' profile in a new tab">Profile &#8599;</a>'+
         '</div>'+
         (!connected
           ?'<div style="font-size:10px;color:#34d399;opacity:0.95;display:flex;align-items:center;gap:4px;"><span>&#10003;</span><span>Will also be added on Pony Network</span></div>'
@@ -1555,10 +1557,10 @@ function ut(t,e){
   }
   p.innerHTML=
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">'+
-      '<span style="font-size:13px;font-weight:bold;color:'+th.textColor+';display:flex;align-items:center;gap:6px;"><span>\\u{1F984}</span> Add Friend</span>'+
+      '<span style="font-size:13px;font-weight:bold;color:'+th.textColor+';display:flex;align-items:center;gap:6px;"><span>\\u{1F984}</span> '+(rp?"Pony Network Friend":"Add Friend")+'</span>'+
       '<button id="pt-fo-popup-close-x" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">\\u2715</button>'+
     '</div>'+
-    '<div style="font-size:12px;color:'+th.textColor+';opacity:0.9;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Add <strong>'+H(t.username)+'</strong> to Friends?</div>'+
+    '<div style="font-size:12px;color:'+th.textColor+';opacity:0.9;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+(isFriended?'<strong>'+H(t.username)+'</strong> is in Friends':'Add <strong>'+H(t.username)+'</strong> to Friends?')+'</div>'+
     regBanner+
     '<div style="display:flex;align-items:center;justify-content:space-between;background:'+th.bgColor+';border:1px solid '+th.borderColor+';padding:6px 10px;border-radius:8px;margin-bottom:12px;">'+
       '<label style="font-size:11px;color:'+th.textColor+';opacity:0.85;font-weight:bold;">Highlight Color:</label>'+
@@ -1566,12 +1568,21 @@ function ut(t,e){
     '</div>'+
     '<div style="display:flex;justify-content:flex-end;gap:8px;">'+
       '<button id="pt-fo-popup-cancel" class="pt-fo-btn-secondary" style="background:'+th.bgColor+';color:'+th.textColor+';border:1px solid '+th.borderColor+';padding:5px 12px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">Cancel</button>'+
-      '<button id="pt-fo-popup-confirm" class="pt-fo-btn-primary" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid '+th.borderColor+';padding:5px 14px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">Add Friend</button>'+
+      '<button id="pt-fo-popup-confirm" class="pt-fo-btn-primary" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid '+th.borderColor+';padding:5px 14px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">'+(isFriended?"Update Color":"Add Friend")+'</button>'+
     '</div>';
-  u.body.appendChild(p);
-  var d=function(){p.remove();u.removeEventListener("mousedown",m,!0);},
-      m=function(ev){p.contains(ev.target)||d();};
-  setTimeout(function(){u.addEventListener("mousedown",m,!0);},50);
+  if(a.__ptActivePopupClose){
+    a.__ptActivePopupClose();
+    a.__ptActivePopupClose=null;
+  }
+  (u.body||u.documentElement).appendChild(p);
+  var d=function(){
+    p.remove();
+    u.removeEventListener("mousedown",m,!0);
+    if(a.__ptActivePopupClose===d){a.__ptActivePopupClose=null;}
+  };
+  a.__ptActivePopupClose=d;
+  var m=function(ev){p.contains(ev.target)||d();};
+  setTimeout(function(){u.addEventListener("mousedown",m,!0);},100);
   var v=c("pt-fo-popup-close-x");v&&(v.onclick=d);
   var y=c("pt-fo-popup-cancel");y&&(y.onclick=d);
   var prof=c("pt-fo-popup-profile");
@@ -1666,11 +1677,75 @@ function resolveChatLine(el){
   }
   return null;
 }
+function handleChatNameClick(ev){
+  if(!ev)return;
+  if(ev.button!==0&&ev.button!==undefined)return;
+  var target=ev.target;
+  if(!target||target.nodeType!==1)return;
+  if(target.closest&&target.closest("#pt-friends-only-hud, #pt-friends-only-modal, #pt-fo-add-popup, #pt-fo-confirm-popup, #pt-fo-log-popup, #pt-fo-toast-wrap")){
+    return;
+  }
+  var sel=a.getSelection?a.getSelection().toString():"";
+  if(sel&&sel.trim().length>0)return;
+
+  var authorEl=target.closest?target.closest(".chat-line-name-content, .chat-line-name, .chat-line-author, [class*='chat-line-name'], [class*='chat-line-author'], .chat-author, [class*='chat-author']"):null;
+  var line=resolveChatLine(target);
+
+  if(!authorEl&&line){
+    var authorInLine=findChatNameEl(line);
+    if(authorInLine&&(authorInLine===target||authorInLine.contains(target))){
+      authorEl=authorInLine;
+    }else{
+      var msgEl=line.querySelector?line.querySelector(".chat-line-message, .chat-message-text, .chat-line-text, [class*='chat-line-message'], [class*='chat-line-text']"):null;
+      if(msgEl&&(msgEl===target||msgEl.contains(target))){
+        return;
+      }
+      if(authorInLine){
+        authorEl=authorInLine;
+      }
+    }
+  }
+
+  if(!authorEl&&!line)return;
+
+  var nameEl=authorEl||(line?findChatNameEl(line):null);
+  var rawText=nameEl?V(nameEl).trim():"";
+  var cleanName=E(rawText,!0);
+
+  if(!cleanName||cleanName.length<1||cleanName.length>120){
+    if(line){
+      var fullLine=V(line).trim();
+      var bIdx=fullLine.indexOf("[");
+      if(bIdx>=0){
+        var eIdx=fullLine.indexOf("]",bIdx);
+        if(eIdx>bIdx){
+          cleanName=E(fullLine.slice(bIdx+1,eIdx),!1);
+        }
+      }
+    }
+  }
+
+  if(!cleanName||cleanName.length<1||cleanName.length>120)return;
+  var kname=normName(cleanName);
+  if(mt.has(kname))return;
+
+  if((ev.ctrlKey||ev.metaKey)){
+    var rp=findRegisteredPony(cleanName);
+    if(rp&&rp.id){
+      a.open(getProfileUrl(rp),"_blank");
+      return;
+    }
+  }
+
+  ut({username:cleanName},ev);
+}
 function nt(){
   for(var t=u.querySelectorAll(".chat-line, [class*='chat-line'], .chat-message"),e=0;e<t.length;e++){
     var n=t[e];
     var r=findChatNameEl(n);
     if(!r)continue;
+    r.style.cursor="pointer";
+    r.title="Click to add friend / open profile";
     var i=V(r).trim(),o=normName(E(i,!0));
     var l=o&&a.__ptHF[o]?a.__ptHF[o]:"";
     var prev=n.getAttribute("data-pt-highlighted-color")||"";
@@ -2226,6 +2301,11 @@ if(!a.__ptAudioUnlockBound){
   u.addEventListener("pointerdown",function(){a.__ptAC&&a.__ptAC.state==="suspended"&&a.__ptAC.resume().catch(function(){});},{passive:!0});
   u.addEventListener("keydown",function(){a.__ptAC&&a.__ptAC.state==="suspended"&&a.__ptAC.resume().catch(function(){});},{passive:!0});
 }
+if(a.__ptChatClickHandler){
+  u.removeEventListener("click",a.__ptChatClickHandler,!0);
+}
+a.__ptChatClickHandler=handleChatNameClick;
+u.addEventListener("click",handleChatNameClick,!0);
 setInterval(ot,3000);
 dt();lt();setInterval(lt,10000);setInterval(function(){F(!1);},30000);setInterval(syncRegisteredPonies,15000);setInterval(function(){refreshGiftButtonsInDom();},60000);
 }catch(err){console.error("[Pony Friends] Script error:",err);}
