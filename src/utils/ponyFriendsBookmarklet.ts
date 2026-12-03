@@ -1282,10 +1282,51 @@ function syncNotifPanelInputs(){
   if(volVal)volVal.textContent=vp+"%";
   if(typ)typ.value=ns.soundType;
 }
+async function loadSavedFriendsFromFile(dir){
+  if(!dir)return;
+  try{
+    var perm="granted";
+    if(typeof dir.queryPermission==="function"){
+      perm=await dir.queryPermission({mode:"readwrite"});
+    }
+    if(perm==="granted"&&typeof dir.getFileHandle==="function"){
+      var fh=await dir.getFileHandle("saved-friends.json",{create:!1});
+      var f=await fh.getFile();
+      var txt=await f.text();
+      var arr=JSON.parse(txt);
+      if(Array.isArray(arr)&&arr.length>0){
+        var merged=a.__ptAF.slice();
+        var changed=!1;
+        for(var ai=0;ai<arr.length;ai++){
+          var item=arr[ai];
+          if(item&&item.username){
+            var kname=normName(item.username);
+            var found=!1;
+            for(var fi=0;fi<merged.length;fi++){
+              if(normName(merged[fi].username)===kname){found=!0;break;}
+            }
+            if(!found){
+              merged.push(item);
+              changed=!0;
+            }
+            if(item.color){a.__ptHF[kname]=item.color;}
+          }
+        }
+        if(changed){
+          a.__ptAF=merged;
+          et();
+          nt();
+          var modal=c("pt-friends-only-modal");
+          if(modal&&modal.style.display!=="none"){w();}
+        }
+      }
+    }
+  }catch(e){}
+}
 function dt(){
   Promise.all([Y("friends"),Y("dirHandle"),Y("addedFriends"),Y("highlightedFriends"),Y("registeredPonies"),Y("connectedPonies"),Y("dailyFreeGifts"),Y("notifSettings"),Y("notifiedToday"),Y("removedPonies"),Y("dirParentHandle"),Y("logFolderName")]).then(function(t){
     var e=Array.isArray(t[0])?t[0]:null;
-    if(t[1]&&(x=t[1]),t[10]&&(a.__ptLogParent=t[10]),typeof t[11]==="string"&&t[11].trim()&&(a.__ptLogName=t[11].trim()),x&&!a.__ptLogName&&x.name&&(a.__ptLogName=x.name),t[2]&&Array.isArray(t[2])&&(a.__ptAF=t[2]),t[3]&&typeof t[3]=="object"&&(a.__ptHF=t[3]),t[4]&&typeof t[4]=="object"){
+    if(t[1]&&(x=t[1],loadSavedFriendsFromFile(x)),t[10]&&(a.__ptLogParent=t[10]),typeof t[11]==="string"&&t[11].trim()&&(a.__ptLogName=t[11].trim()),x&&!a.__ptLogName&&x.name&&(a.__ptLogName=x.name),t[2]&&Array.isArray(t[2])&&(a.__ptAF=t[2]),t[3]&&typeof t[3]=="object"&&(a.__ptHF=t[3]),t[4]&&typeof t[4]=="object"){
       var keys=Object.keys(t[4]);
       for(var idx=0;idx<keys.length;idx++){
         var kname=keys[idx],rpItem=t[4][kname];
@@ -2074,7 +2115,10 @@ function gt(){
       openPtLogModal("Choose a location and folder name for your PT Log.","PT Log",null);
       return;
     }
-    openPtLogModal(null,a.__ptLogName||(x&&x.name)||"PT Log",null);
+    (async function(){
+      await loadSavedFriendsFromFile(x);
+      openPtLogModal(null,a.__ptLogName||(x&&x.name)||"PT Log",null);
+    })();
   });
   c("pt-fo-copy-all").onclick=function(){
     var d=M(),m=h==="all"?d.friendsTxt:d.savedTxt,v=h==="all"?a.__ptCF.length:a.__ptAF.length;
