@@ -303,7 +303,7 @@ function getDailyGiftCooldownInfo(){
   };
 }
 function canGiftPony(rp){
-  return Boolean(rp&&rp.id&&CFG.syncToken&&CFG.sendFreeGiftUrl&&(!CFG.sourcePonyId||rp.id!==CFG.sourcePonyId));
+  return Boolean(rp&&rp.id&&CFG.sendFreeGiftUrl&&(!CFG.sourcePonyId||rp.id!==CFG.sourcePonyId));
 }
 function hasGiftedToday(rp){
   return Boolean(rp&&rp.id&&a.__ptGF&&a.__ptGF[giftKey(rp.id)]===todayStr());
@@ -1163,12 +1163,13 @@ function sendFreeGift(rp,onDone){
     onDone&&onDone(resData);
   };
   try{
+    var token=CFG.syncToken||(typeof localStorage!=="undefined"&&localStorage.getItem("pt_sync_token"))||"";
     fetch(CFG.sendFreeGiftUrl,{
       method:"POST",
       mode:"cors",
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({
-        token:CFG.syncToken,
+        token:token,
         sourcePonyId:CFG.sourcePonyId,
         targetPonyId:rp.id,
         username:rp.name,
