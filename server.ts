@@ -83,6 +83,8 @@ interface BookmarkletThemeSummary {
   borderHoverColor: string;
   buttonColor: string;
   buttonTextColor: string;
+  bookmarkletBgOpacity?: number;
+  bookmarkletTransparentBorders?: boolean;
 }
 
 let cachedRegisteredPonies: RegisteredPonySummary[] = [];
@@ -753,6 +755,8 @@ async function startServer() {
 
     if (req.body?.theme && typeof req.body.theme === 'object') {
       const t = req.body.theme as Record<string, unknown>;
+      const rawOpacity = typeof t.bookmarkletBgOpacity === 'number' ? t.bookmarkletBgOpacity : 1;
+      const clampedOpacity = Math.max(0.1, Math.min(1, Number.isFinite(rawOpacity) ? rawOpacity : 1));
       themeByUid.set(uid, {
         bgColor: sanitizeColor(t.bgColor, '#0c0a1d'),
         textColor: sanitizeColor(t.textColor, '#f1f5f9'),
@@ -760,6 +764,8 @@ async function startServer() {
         borderHoverColor: sanitizeColor(t.borderHoverColor, '#ec4899'),
         buttonColor: sanitizeColor(t.buttonColor, '#db2777'),
         buttonTextColor: sanitizeColor(t.buttonTextColor, '#ffffff'),
+        bookmarkletBgOpacity: clampedOpacity,
+        bookmarkletTransparentBorders: Boolean(t.bookmarkletTransparentBorders),
       });
     }
 

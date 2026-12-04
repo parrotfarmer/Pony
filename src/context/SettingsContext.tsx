@@ -41,6 +41,8 @@ export interface ThemeSettings {
   customConnectionColor?: string;
   borderEffectColor?: string;
   rainbowGlowColor?: string;
+  bookmarkletBgOpacity?: number;
+  bookmarkletTransparentBorders?: boolean;
 }
 
 export const DEFAULT_THEME: ThemeSettings = {
@@ -67,6 +69,8 @@ export const DEFAULT_THEME: ThemeSettings = {
   customConnectionColor: '#3b82f6',
   borderEffectColor: '#ec4899',
   rainbowGlowColor: '#ec4899',
+  bookmarkletBgOpacity: 1,
+  bookmarkletTransparentBorders: false,
 };
 
 export interface SavedTheme {

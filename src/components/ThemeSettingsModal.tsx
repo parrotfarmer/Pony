@@ -140,34 +140,7 @@ const SavedThemesSection: React.FC<SavedThemesSectionProps> = ({ isUnlocked }) =
 
 const PRESET_THEMES: { name: string; theme: Required<Omit<ThemeSettings, 'networkBgImage'>> }[] = [
   {
-    name: 'Default Pony Magic',
-    theme: {
-      bgColor: '#0c0a1d',
-      textColor: '#f1f5f9',
-      borderColor: '#a855f7',
-      borderHoverColor: '#ec4899',
-      buttonColor: '#db2777',
-      buttonTextColor: '#ffffff',
-      borderEffectColor: '#ec4899',
-      rainbowGlowColor: '#ec4899',
-      graphCumulativeColor: '#ec4899',
-      graphDailyColor: '#a855f7',
-      graphMagicalColor: '#c084fc',
-      graphGridColor: 'rgba(255,255,255,0.08)',
-      connectionLineColor: '#06b6d4',
-      friendshipColor: '#06b6d4',
-      loveChannelColor: '#f43f5e',
-      sisterhoodColor: '#eab308',
-      magicalResonanceColor: '#c084fc',
-      hiveNexusColor: '#10b981',
-      brotherhoodColor: '#525252',
-      customConnectionColor: '#3b82f6',
-      transparentMapBorder: false,
-      transparentAllBorders: false,
-    },
-  },
-  {
-    name: 'Midnight Neon',
+    name: 'Pony Magic',
     theme: {
       bgColor: '#030712',
       textColor: '#f9fafb',
@@ -191,6 +164,37 @@ const PRESET_THEMES: { name: string; theme: Required<Omit<ThemeSettings, 'networ
       customConnectionColor: '#3b82f6',
       transparentMapBorder: false,
       transparentAllBorders: false,
+      bookmarkletBgOpacity: 1,
+      bookmarkletTransparentBorders: false,
+    },
+  },
+  {
+    name: 'Midnight Neon',
+    theme: {
+      bgColor: '#0c0a1d',
+      textColor: '#f1f5f9',
+      borderColor: '#a855f7',
+      borderHoverColor: '#ec4899',
+      buttonColor: '#db2777',
+      buttonTextColor: '#ffffff',
+      borderEffectColor: '#ec4899',
+      rainbowGlowColor: '#ec4899',
+      graphCumulativeColor: '#ec4899',
+      graphDailyColor: '#a855f7',
+      graphMagicalColor: '#c084fc',
+      graphGridColor: 'rgba(255,255,255,0.08)',
+      connectionLineColor: '#06b6d4',
+      friendshipColor: '#06b6d4',
+      loveChannelColor: '#f43f5e',
+      sisterhoodColor: '#eab308',
+      magicalResonanceColor: '#c084fc',
+      hiveNexusColor: '#10b981',
+      brotherhoodColor: '#525252',
+      customConnectionColor: '#3b82f6',
+      transparentMapBorder: false,
+      transparentAllBorders: false,
+      bookmarkletBgOpacity: 1,
+      bookmarkletTransparentBorders: false,
     },
   },
   {
@@ -218,6 +222,8 @@ const PRESET_THEMES: { name: string; theme: Required<Omit<ThemeSettings, 'networ
       customConnectionColor: '#c084fc',
       transparentMapBorder: false,
       transparentAllBorders: false,
+      bookmarkletBgOpacity: 1,
+      bookmarkletTransparentBorders: false,
     },
   },
   {
@@ -245,6 +251,8 @@ const PRESET_THEMES: { name: string; theme: Required<Omit<ThemeSettings, 'networ
       customConnectionColor: '#ea580c',
       transparentMapBorder: false,
       transparentAllBorders: false,
+      bookmarkletBgOpacity: 1,
+      bookmarkletTransparentBorders: false,
     },
   },
   {
@@ -272,6 +280,8 @@ const PRESET_THEMES: { name: string; theme: Required<Omit<ThemeSettings, 'networ
       customConnectionColor: '#059669',
       transparentMapBorder: false,
       transparentAllBorders: false,
+      bookmarkletBgOpacity: 1,
+      bookmarkletTransparentBorders: false,
     },
   },
   {
@@ -299,6 +309,8 @@ const PRESET_THEMES: { name: string; theme: Required<Omit<ThemeSettings, 'networ
       customConnectionColor: '#9333ea',
       transparentMapBorder: false,
       transparentAllBorders: false,
+      bookmarkletBgOpacity: 1,
+      bookmarkletTransparentBorders: false,
     },
   },
   {
@@ -326,6 +338,8 @@ const PRESET_THEMES: { name: string; theme: Required<Omit<ThemeSettings, 'networ
       customConnectionColor: '#ff7700',
       transparentMapBorder: false,
       transparentAllBorders: false,
+      bookmarkletBgOpacity: 1,
+      bookmarkletTransparentBorders: false,
     },
   },
 ];
@@ -801,6 +815,67 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
             </div>
           </div>
 
+          {/* Section 2.1: Bookmarklet Settings */}
+          <div 
+            className="p-4 rounded-xl border space-y-4"
+            style={{ 
+              backgroundColor: theme.bgColor,
+              borderColor: effectiveBorderColor,
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.textColor }}>
+                BOOKMARKLET SETTINGS
+              </h3>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-[11px] font-bold block" style={{ color: theme.textColor }}>
+                    Background Transparency: {Math.round((1 - (theme.bookmarkletBgOpacity ?? 1)) * 100)}%
+                  </label>
+                  <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>
+                    {Math.round((1 - (theme.bookmarkletBgOpacity ?? 1)) * 100)}% transparent
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="1.0"
+                  step="0.05"
+                  value={1 - (theme.bookmarkletBgOpacity ?? 1)}
+                  onChange={(e) => updateTheme({ bookmarkletBgOpacity: 1 - parseFloat(e.target.value) })}
+                  className="w-full cursor-pointer"
+                  style={{ accentColor: theme.buttonColor || '#db2777' }}
+                />
+              </div>
+
+              <div
+                className="pt-2.5 border-t flex items-center justify-between gap-3"
+                style={{ borderColor: effectiveBorderColor }}
+              >
+                <div>
+                  <span className="text-xs font-bold block" style={{ color: theme.textColor }}>
+                    Transparent Borders for Bookmarklet
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(theme.bookmarkletTransparentBorders)}
+                    onChange={(e) => updateTheme({ bookmarkletTransparentBorders: e.target.checked })}
+                    className="sr-only peer"
+                  />
+                  <div
+                    className="w-9 h-5 bg-gray-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all"
+                    style={theme.bookmarkletTransparentBorders ? { backgroundColor: theme.buttonColor || '#db2777' } : undefined}
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
           {/* Section 2.2: Profile Avatar Borders */}
           {targetActivePony && onUpdatePony && (
             <div 
@@ -1038,9 +1113,6 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
               <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.textColor }}>
                 Preset Themes
               </h3>
-              <span className="text-[10px] opacity-75 font-medium" style={{ color: theme.textColor }}>
-                All theme color options included
-              </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1087,7 +1159,6 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
                     <div className="mt-2.5 pt-2 border-t border-white/10 w-full space-y-1">
                       <div className="flex items-center justify-between text-[9px] opacity-70" style={{ color: preset.theme.textColor }}>
                         <span>Colors</span>
-                        <span className="font-mono text-[8px]">All options</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="w-3.5 h-3.5 rounded-full border border-white/30 shrink-0 shadow-sm" title={`Background: ${preset.theme.bgColor}`} style={{ backgroundColor: preset.theme.bgColor }} />

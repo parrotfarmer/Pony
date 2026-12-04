@@ -1713,6 +1713,8 @@ export default function App() {
       borderHoverColor: theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor,
       buttonColor: theme.buttonColor,
       buttonTextColor: theme.buttonTextColor,
+      bookmarkletBgOpacity: typeof theme.bookmarkletBgOpacity === 'number' ? theme.bookmarkletBgOpacity : 1,
+      bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders),
     };
     const scopedDailyGifts: Record<string, string> = {};
     Object.entries(dailyFreeGifts || {}).forEach(([k, v]) => {

@@ -121,6 +121,8 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
         borderHoverColor: effectiveBorderHoverColor,
         buttonColor: theme.buttonColor,
         buttonTextColor: theme.buttonTextColor,
+        bookmarkletBgOpacity: theme.bookmarkletBgOpacity ?? 1,
+        bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders),
       },
     });
   }, [
@@ -136,6 +138,8 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     effectiveBorderHoverColor,
     theme.buttonColor,
     theme.buttonTextColor,
+    theme.bookmarkletBgOpacity,
+    theme.bookmarkletTransparentBorders,
   ]);
 
   if (!isOpen) return null;
