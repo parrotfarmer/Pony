@@ -32,20 +32,19 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if true;
-      allow create: if isOwner(userId);
-      allow update: if isOwner(userId) || isAdmin();
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && (!incoming().keys().hasAny(['role', 'isAdmin']) || (incoming().get('role', '') != 'admin' && incoming().get('isAdmin', false) == false));
+      allow update: if (isOwner(userId) && !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isAdmin'])) || isAdmin();
       allow delete: if isAdmin();
     }
 
     match /users {
-      allow list: if true;
+      allow list: if isAdmin();
     }
 
     match /admins/{userId} {
       allow read: if isSignedIn();
-      allow create, update: if isOwner(userId) || isAdmin();
-      allow delete: if isAdmin();
+      allow create, update, delete: if isAdmin();
     }
 
     match /species/{id} {
@@ -79,19 +78,32 @@ service cloud.firestore {
         isAdmin() ||
         (
           isValidId(ponyId) && (
-            // Owner updating their own pony (profile, splits, status, purchases, node position)
+            // Owner updating their own pony (profile, status, coordinates, spending, passive accrual <= 10)
             (
               existing().ownerId == request.auth.uid &&
               incoming().ownerId == existing().ownerId &&
-              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'ownerId'])
+              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'ownerId']) &&
+              (
+                !incoming().diff(existing()).affectedKeys().hasAny(['totalOverallLove', 'currentLoveTotal']) ||
+                (
+                  (incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0) <= 10) &&
+                  (incoming().get('totalOverallLove', 0) >= existing().get('totalOverallLove', 0)) &&
+                  (incoming().get('currentLoveTotal', 0) - existing().get('currentLoveTotal', 0) <= 10) &&
+                  (incoming().get('currentLoveTotal', 0) >= existing().get('currentLoveTotal', 0))
+                ) ||
+                (incoming().get('currentLoveTotal', 0) <= existing().get('currentLoveTotal', 0))
+              )
             ) ||
-            // Another signed-in user sending a Love Gift / Daily Free Gift (strictly non-negative increase)
+            // Another signed-in user sending a Love Gift / Daily Free Gift (strictly non-owner, <= 100 increase per gift)
             (
+              request.auth.uid != existing().ownerId &&
               incoming().diff(existing()).affectedKeys().hasOnly(['totalOverallLove', 'currentLoveTotal', 'updatedAt']) &&
               incoming().totalOverallLove is number &&
               incoming().currentLoveTotal is number &&
               incoming().totalOverallLove >= existing().get('totalOverallLove', 0) &&
-              incoming().currentLoveTotal >= existing().get('currentLoveTotal', 0)
+              incoming().totalOverallLove - existing().get('totalOverallLove', 0) <= 100 &&
+              incoming().currentLoveTotal >= existing().get('currentLoveTotal', 0) &&
+              incoming().currentLoveTotal - existing().get('currentLoveTotal', 0) <= 100
             )
           )
         )
