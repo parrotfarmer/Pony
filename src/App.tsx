@@ -1715,14 +1715,15 @@ export default function App() {
       buttonTextColor: theme.buttonTextColor,
     };
     const scopedDailyGifts: Record<string, string> = {};
-    if (currentUserPony) {
-      const prefix = `${currentUserPony.id}__`;
-      Object.entries(dailyFreeGifts || {}).forEach(([k, v]) => {
-        if (k.startsWith(prefix) && typeof v === 'string' && v) {
-          scopedDailyGifts[k] = v;
+    Object.entries(dailyFreeGifts || {}).forEach(([k, v]) => {
+      if (typeof v === 'string' && v) {
+        scopedDailyGifts[k] = v;
+        if (k.includes('__')) {
+          const targetId = k.split('__')[1];
+          if (targetId) scopedDailyGifts[targetId] = v;
         }
-      });
-    }
+      }
+    });
     const sig = [
       user.uid,
       summary.map((p) => `${p.id}:${p.name}`).join('|'),
@@ -1805,7 +1806,7 @@ export default function App() {
   recordDailyFreeGiftRef.current = recordDailyFreeGift;
 
   useEffect(() => {
-    if (!user || !currentUserPony || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
+    if (!user || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
 
     let cancelled = false;
     let inFlight = false;
@@ -1962,7 +1963,7 @@ export default function App() {
             } catch {}
           }
 
-          if (!processedSet.has(processedGiftId) && !alreadyGiftedToday) {
+          if (!processedSet.has(processedGiftId)) {
             const rawDoc = rawFirestorePoniesMapRef.current.get(giftTargetPony.id);
             const baseOverall = Math.max(giftTargetPony.totalOverallLove ?? 0, rawDoc?.totalOverallLove ?? 0);
             const exactCurrent =
@@ -1983,21 +1984,19 @@ export default function App() {
             handleUpdatePonyRef.current(updatedTarget);
             queuePonySync(updatedTarget, true);
 
-            dailyFreeGiftsRef.current = { ...dailyFreeGiftsRef.current, [mapKey]: dateKey };
-            if (giftSourcePony) {
-              recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
-            }
+            dailyFreeGiftsRef.current = {
+              ...dailyFreeGiftsRef.current,
+              [mapKey]: dateKey,
+              [giftTargetPony.id]: dateKey,
+            };
+            recordDailyFreeGiftRef.current(effectiveSourceId, giftTargetPony.id, dateKey);
             try {
               localStorage.setItem(legacyKey, dateKey);
-            } catch {}
-            processedSet.add(processedGiftId);
-          } else if (!processedSet.has(processedGiftId)) {
-            if (dailyFreeGiftsRef.current[mapKey] !== dateKey) {
-              dailyFreeGiftsRef.current = { ...dailyFreeGiftsRef.current, [mapKey]: dateKey };
+              localStorage.setItem(`pony_free_gift_${giftTargetPony.id}`, dateKey);
               if (giftSourcePony) {
-                recordDailyFreeGiftRef.current(giftSourcePony.id, giftTargetPony.id, dateKey);
+                localStorage.setItem(`pony_free_gift_${giftSourcePony.id}_${giftTargetPony.id}`, dateKey);
               }
-            }
+            } catch {}
             processedSet.add(processedGiftId);
           }
 

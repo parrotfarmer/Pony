@@ -924,7 +924,11 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const recordDailyFreeGift = useCallback(
     (viewerPonyId: string, targetPonyId: string, dateStr: string) => {
       const key = `${viewerPonyId}__${targetPonyId}`;
-      const next = { ...dailyFreeGifts, [key]: dateStr };
+      const next = {
+        ...dailyFreeGifts,
+        [key]: dateStr,
+        [targetPonyId]: dateStr,
+      };
       setDailyFreeGifts(next);
       try {
         localStorage.setItem('pony_free_gifts_map_v1', JSON.stringify(next));

@@ -306,12 +306,18 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
     if (!activeViewerPony) return false;
     const mapKey = `${activeViewerPony.id}__${pony.id}`;
     if (dailyFreeGifts[mapKey] === todayStr) return true;
+    if (dailyFreeGifts[pony.id] === todayStr) return true;
+    for (const [k, v] of Object.entries(dailyFreeGifts || {})) {
+      if ((k === pony.id || k.endsWith(`__${pony.id}`)) && v === todayStr) return true;
+    }
     try {
       const legacyKey = `pony_free_gift_${activeViewerPony.id}_${pony.id}`;
-      return localStorage.getItem(legacyKey) === todayStr;
+      if (localStorage.getItem(legacyKey) === todayStr) return true;
+      if (localStorage.getItem(`pony_free_gift_${pony.id}`) === todayStr) return true;
     } catch {
       return false;
     }
+    return false;
   }, [activeViewerPony, pony.id, dailyFreeGifts, todayStr]);
 
   const handleSendFreeDailyGift = () => {
@@ -330,8 +336,8 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
     recordDailyFreeGift(activeViewerPony.id, pony.id, todayStr);
 
     try {
-      const key = `pony_free_gift_${activeViewerPony.id}_${pony.id}`;
-      localStorage.setItem(key, todayStr);
+      localStorage.setItem(`pony_free_gift_${activeViewerPony.id}_${pony.id}`, todayStr);
+      localStorage.setItem(`pony_free_gift_${pony.id}`, todayStr);
     } catch (e) {}
 
     setGiftSuccessMsg(`🎁 Sent +100 Free Daily Love to ${pony.name}!`);

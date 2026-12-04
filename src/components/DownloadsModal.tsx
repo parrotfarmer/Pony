@@ -74,6 +74,9 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
         const data = (await res.json()) as { token?: string };
         if (!cancelled && data.token) {
           setSyncToken(data.token);
+          try {
+            localStorage.setItem('pt_sync_token', data.token);
+          } catch {}
         }
       } catch {
         // Ignore network errors cleanly
@@ -90,18 +93,18 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   const effectiveBorderHoverColor = theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor;
 
   const scopedDailyFreeGifts = useMemo(() => {
-    const srcId = effectiveSourcePonyId || currentUserPony?.id;
-    if (!srcId) return {};
-    const prefix = `${srcId}__`;
     const map: Record<string, string> = {};
     for (const [k, v] of Object.entries(dailyFreeGifts || {})) {
-      if (k.startsWith(prefix) && typeof v === 'string' && v) {
-        const targetId = k.slice(prefix.length);
-        if (targetId) map[targetId] = v;
+      if (typeof v === 'string' && v) {
+        map[k] = v;
+        if (k.includes('__')) {
+          const targetId = k.split('__')[1];
+          if (targetId) map[targetId] = v;
+        }
       }
     }
     return map;
-  }, [dailyFreeGifts, effectiveSourcePonyId, currentUserPony]);
+  }, [dailyFreeGifts]);
 
   const bookmarkletHref = useMemo(() => {
     return buildPonyFriendsBookmarklet({
