@@ -226,7 +226,13 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   // Node Dragging & Local View Layout Overrides (purely local client-side unless saved to Firebase by owner/admin)
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [localDragPositions, setLocalDragPositions] = useState<Record<string, { x: number; y: number }>>({});
-  const [localViewPositions, setLocalViewPositions] = useState<Record<string, { x: number; y: number }>>({});
+  const [localViewPositions, setLocalViewPositions] = useState<Record<string, { x: number; y: number }>>(() => {
+    try {
+      const saved = localStorage.getItem('pony_network_custom_layout_positions');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return {};
+  });
   const localViewPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
   localViewPositionsRef.current = localViewPositions;
   const localDragPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
@@ -552,44 +558,12 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
         const overrides = localDragPositionsRef.current;
         const overrideKeys = Object.keys(overrides);
 
-        if (isAdmin) {
-          if (overrideKeys.length === 1) {
-            const p = poniesRef.current.find((item) => item.id === overrideKeys[0]);
-            if (p) {
-              onUpdatePony({ ...p, ...overrides[p.id] });
-            }
-          } else if (overrideKeys.length > 1) {
-            const updatedList = poniesRef.current.map((p) =>
-              overrides[p.id] ? { ...p, ...overrides[p.id] } : p
-            );
-            if (onUpdatePonies) {
-              onUpdatePonies(updatedList);
-            } else {
-              overrideKeys.forEach((id) => {
-                const p = updatedList.find((item) => item.id === id);
-                if (p) onUpdatePony(p);
-              });
-            }
-          }
-          setLocalViewPositions((prev) => {
-            const next = { ...prev };
-            overrideKeys.forEach((id) => delete next[id]);
-            return next;
-          });
-        } else {
-          // Signed-in owner persists their own pony to Firebase; any non-owned drags remain purely local in browser view
-          const localOnly: Record<string, { x: number; y: number }> = {};
-          overrideKeys.forEach((id) => {
-            const p = poniesRef.current.find((item) => item.id === id);
-            if (p && currentUserId && isOwner(p)) {
-              onUpdatePony({ ...p, ...overrides[id] });
-            } else {
-              localOnly[id] = overrides[id];
-            }
-          });
-          if (Object.keys(localOnly).length > 0) {
-            setLocalViewPositions((prev) => ({ ...prev, ...localOnly }));
-          }
+        const localOnly: Record<string, { x: number; y: number }> = {};
+        overrideKeys.forEach((id) => {
+          localOnly[id] = overrides[id];
+        });
+        if (Object.keys(localOnly).length > 0) {
+          setLocalViewPositions((prev) => ({ ...prev, ...localOnly }));
         }
 
         // Save current pony positions locally as user's custom layout preset
@@ -1059,21 +1033,17 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     }
   }
 
-    if (isAdmin) {
-      setLocalViewPositions({});
-      if (onUpdatePonies) {
-        onUpdatePonies(updatedPonies);
-      } else {
-        updatedPonies.forEach(p => onUpdatePony(p));
-      }
-    } else {
-      // Purely local browser view arrangement for regular users (zero Firebase writes)
-      const viewMap: Record<string, { x: number; y: number }> = {};
-      updatedPonies.forEach(p => {
-        viewMap[p.id] = { x: p.x, y: p.y };
-      });
-      setLocalViewPositions(viewMap);
-    }
+    const viewMap: Record<string, { x: number; y: number }> = {};
+    const posMap: Record<string, { x: number; y: number }> = {};
+    updatedPonies.forEach(p => {
+      viewMap[p.id] = { x: p.x, y: p.y };
+      posMap[p.id] = { x: p.x, y: p.y };
+    });
+    setLocalViewPositions(viewMap);
+
+    try {
+      localStorage.setItem('pony_network_custom_layout_positions', JSON.stringify(posMap));
+    } catch (e) {}
 
     // Auto-center view to fit newly organized layout
     const { width, height } = getViewportSize();
