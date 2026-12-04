@@ -77,6 +77,7 @@ a.__ptSF=a.__ptSF||new Set();
 a.__ptCF=a.__ptCF||[];
 a.__ptAF=a.__ptAF||[];
 a.__ptHF=a.__ptHF||{};
+a.__ptHFD=a.__ptHFD||{};
 a.__ptRP=a.__ptRP||{};
 a.__ptRPById=a.__ptRPById||{};
 a.__ptCP=a.__ptCP||{};
@@ -252,6 +253,21 @@ function indexConnected(arr){
 indexRegistered(CFG.seedPonies);
 indexConnected(CFG.connectedPonyIds);
 
+function rgbToHex(rgbStr){
+  if(!rgbStr)return "";
+  var m=rgbStr.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)$/i);
+  if(!m)return "";
+  var r=parseInt(m[1],10).toString(16),
+      g=parseInt(m[2],10).toString(16),
+      b=parseInt(m[3],10).toString(16);
+  return "#"+(r.length===1?"0"+r:r)+(g.length===1?"0"+g:g)+(b.length===1?"0"+b:b);
+}
+function isDefaultColor(hexOrRgb){
+  if(!hexOrRgb)return !0;
+  var s=String(hexOrRgb).toLowerCase();
+  if(s==="#fff"||s==="#ffffff"||s==="#000000"||s==="#000"||s.includes("rgb(255")||s.includes("rgb(24")||s.includes("rgb(23")||s.includes("rgb(22")||s.includes("rgb(21")||s.includes("rgb(20")||s.includes("rgba(0,0,0"))return !0;
+  return !1;
+}
 function todayStr(){
   return a.__ptServerToday||(new Date().toISOString().split("T")[0]);
 }
@@ -605,6 +621,7 @@ function et(){
   $("friends",a.__ptCF);
   $("addedFriends",a.__ptAF);
   $("highlightedFriends",a.__ptHF);
+  $("highlightDisabledFriends",a.__ptHFD);
   $("registeredPonies",a.__ptRP);
   $("connectedPonies",a.__ptCP);
   $("dailyFreeGifts",a.__ptGF);
@@ -1328,9 +1345,9 @@ async function loadSavedFriendsFromFile(dir){
   }catch(e){}
 }
 function dt(){
-  Promise.all([Y("friends"),Y("dirHandle"),Y("addedFriends"),Y("highlightedFriends"),Y("registeredPonies"),Y("connectedPonies"),Y("dailyFreeGifts"),Y("notifSettings"),Y("notifiedToday"),Y("removedPonies"),Y("dirParentHandle"),Y("logFolderName")]).then(async function(t){
+  Promise.all([Y("friends"),Y("dirHandle"),Y("addedFriends"),Y("highlightedFriends"),Y("registeredPonies"),Y("connectedPonies"),Y("dailyFreeGifts"),Y("notifSettings"),Y("notifiedToday"),Y("removedPonies"),Y("dirParentHandle"),Y("logFolderName"),Y("highlightDisabledFriends")]).then(async function(t){
     var e=Array.isArray(t[0])?t[0]:null;
-    if(t[1]&&(x=t[1],loadSavedFriendsFromFile(x)),t[10]&&(a.__ptLogParent=t[10]),typeof t[11]==="string"&&t[11].trim()&&(a.__ptLogName=t[11].trim()),x&&!a.__ptLogName&&x.name&&(a.__ptLogName=x.name),t[2]&&Array.isArray(t[2])&&(a.__ptAF=t[2]),t[3]&&typeof t[3]=="object"&&(a.__ptHF=t[3]),t[4]&&typeof t[4]=="object"){
+    if(t[1]&&(x=t[1],loadSavedFriendsFromFile(x)),t[10]&&(a.__ptLogParent=t[10]),typeof t[11]==="string"&&t[11].trim()&&(a.__ptLogName=t[11].trim()),x&&!a.__ptLogName&&x.name&&(a.__ptLogName=x.name),t[2]&&Array.isArray(t[2])&&(a.__ptAF=t[2]),t[3]&&typeof t[3]=="object"&&(a.__ptHF=t[3]),t[12]&&typeof t[12]=="object"&&(a.__ptHFD=t[12]),t[4]&&typeof t[4]=="object"){
       var keys=Object.keys(t[4]);
       for(var idx=0;idx<keys.length;idx++){
         var kname=keys[idx],rpItem=t[4][kname];
@@ -1523,7 +1540,11 @@ function ut(t,e){
       p=J("div");
   p.id="pt-fo-add-popup";
   p.style.cssText="position:fixed;left:"+s+"px;top:"+g+"px;width:"+o+"px;background:"+th.bgColor+";border:2px solid "+th.borderColor+";border-radius:12px;padding:12px 14px;box-shadow:0 12px 36px rgba(0,0,0,0.85);color:"+th.textColor+";z-index:2147483647;font-family:system-ui,-apple-system,sans-serif;pointer-events:auto;";
-  var f=(t.username||"").toLowerCase(),b=a.__ptHF[f]||t.color||th.buttonColor||"#ec4899";
+  var f=(t.username||"").toLowerCase();
+  var existingCol=a.__ptHF&&a.__ptHF[f];
+  var inGameCol=t.color;
+  var b=existingCol||(!isDefaultColor(inGameCol)?inGameCol:"")||th.buttonColor||"#ec4899";
+  var isDisabled=Boolean(a.__ptHFD&&a.__ptHFD[f]);
   var rp=findRegisteredPony(t.username);
   var connected=isConnectedPony(rp);
   var canAutoConnect=Boolean(rp&&rp.id&&CFG.syncToken&&CFG.sourcePonyId&&rp.id!==CFG.sourcePonyId&&!connected);
@@ -1562,9 +1583,12 @@ function ut(t,e){
     '</div>'+
     '<div style="font-size:12px;color:'+th.textColor+';opacity:0.9;margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+(isFriended?'<strong>'+H(t.username)+'</strong> is in Friends':'Add <strong>'+H(t.username)+'</strong> to Friends?')+'</div>'+
     regBanner+
-    '<div style="display:flex;align-items:center;justify-content:space-between;background:'+th.bgColor+';border:1px solid '+th.borderColor+';padding:6px 10px;border-radius:8px;margin-bottom:12px;">'+
+    '<div style="display:flex;align-items:center;justify-content:space-between;background:'+th.bgColor+';border:1px solid '+th.borderColor+';padding:6px 10px;border-radius:8px;margin-bottom:8px;">'+
       '<label style="font-size:11px;color:'+th.textColor+';opacity:0.85;font-weight:bold;">Highlight Color:</label>'+
       '<input type="color" id="pt-fo-popup-color" value="'+b+'" style="width:36px;height:24px;border:none;background:transparent;cursor:pointer;padding:0;" />'+
+    '</div>'+
+    '<div style="display:flex;align-items:center;justify-content:space-between;background:'+th.bgColor+';border:1px solid '+th.borderColor+';padding:6px 10px;border-radius:8px;margin-bottom:12px;">'+
+      '<label style="font-size:11px;color:'+th.textColor+';opacity:0.85;font-weight:bold;cursor:pointer;display:flex;align-items:center;gap:6px;"><input type="checkbox" id="pt-fo-popup-highlight-toggle" '+(isDisabled?"":"checked")+' style="cursor:pointer;" /> Enable Chat Highlight</label>'+
     '</div>'+
     '<div style="display:flex;justify-content:flex-end;gap:8px;">'+
       '<button id="pt-fo-popup-cancel" class="pt-fo-btn-secondary" style="background:'+th.bgColor+';color:'+th.textColor+';border:1px solid '+th.borderColor+';padding:5px 12px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">Cancel</button>'+
@@ -1634,11 +1658,19 @@ function ut(t,e){
   var R=c("pt-fo-popup-confirm");
   R&&(R.onclick=function(){
     var col=c("pt-fo-popup-color"),st=col?col.value:(th.buttonColor||"#ec4899"),vt=!1;
+    var hToggle=c("pt-fo-popup-highlight-toggle");
+    var enableHighlight=hToggle?hToggle.checked:!0;
     for(var W=0;W<a.__ptAF.length;W++){
       if(a.__ptAF[W].username.toLowerCase()===f){a.__ptAF[W].color=st;vt=!0;break;}
     }
     vt||a.__ptAF.unshift({username:t.username,color:st,timestamp:Date.now()});
     a.__ptHF[f]=st;
+    if(enableHighlight){
+      if(a.__ptHFD){delete a.__ptHFD[f];}
+    }else{
+      a.__ptHFD=a.__ptHFD||{};
+      a.__ptHFD[f]=!0;
+    }
     if(a.__ptRemovedPonies){
       if(rp&&rp.id){a.__ptRemovedPonies.delete(rp.id);}
       a.__ptRemovedPonies.delete(f);
@@ -1729,6 +1761,26 @@ function handleChatNameClick(ev){
   var kname=normName(cleanName);
   if(mt.has(kname))return;
 
+  var inGameColor="";
+  if(nameEl){
+    try{
+      var compColor=a.getComputedStyle?a.getComputedStyle(nameEl).color:nameEl.style.color;
+      var hex=rgbToHex(compColor);
+      if(hex&&!isDefaultColor(hex)){
+        inGameColor=hex;
+      }
+    }catch(e){}
+  }
+  if(!inGameColor&&authorEl){
+    try{
+      var compColor2=a.getComputedStyle?a.getComputedStyle(authorEl).color:authorEl.style.color;
+      var hex2=rgbToHex(compColor2);
+      if(hex2&&!isDefaultColor(hex2)){
+        inGameColor=hex2;
+      }
+    }catch(e){}
+  }
+
   if((ev.ctrlKey||ev.metaKey)){
     var rp=findRegisteredPony(cleanName);
     if(rp&&rp.id){
@@ -1737,7 +1789,7 @@ function handleChatNameClick(ev){
     }
   }
 
-  ut({username:cleanName},ev);
+  ut({username:cleanName,color:inGameColor},ev);
 }
 function nt(){
   for(var t=u.querySelectorAll(".chat-line, [class*='chat-line'], .chat-message"),e=0;e<t.length;e++){
@@ -1747,7 +1799,9 @@ function nt(){
     r.style.cursor="pointer";
     r.title="Click to add friend / open profile";
     var i=V(r).trim(),o=normName(E(i,!0));
-    var l=o&&a.__ptHF[o]?a.__ptHF[o]:"";
+    var isFriend=isSavedFriend(o);
+    var isDisabled=a.__ptHFD&&a.__ptHFD[o];
+    var l=(isFriend&&!isDisabled&&o&&a.__ptHF&&a.__ptHF[o])?a.__ptHF[o]:"";
     var prev=n.getAttribute("data-pt-highlighted-color")||"";
     if(l){
       if(prev!==l){
@@ -1917,12 +1971,14 @@ function G(t,e){
   n.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:"+th.bgColor+";color:"+th.textColor+";border:1px solid "+th.borderColor+";border-radius:8px;margin-bottom:6px;gap:6px;cursor:pointer;";
   if(e){
     var r=t.username.toLowerCase(),i=a.__ptHF[r]||t.color||th.buttonColor||"#ec4899";
+    var isDisabled=Boolean(a.__ptHFD&&a.__ptHFD[r]);
     var nameHtml=rp
       ?'<a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a>'+presenceDot+'<span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 5px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\\u{1F984}</span>'
       :'<div data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+H(t.username)+'</div>';
     n.innerHTML=
       '<div style="display:flex;align-items:center;gap:8px;flex:1;overflow:hidden;">'+
         '<input type="color" data-saved-color="'+H(r)+'" value="'+i+'" style="width:24px;height:24px;border:none;background:transparent;cursor:pointer;padding:0;flex-shrink:0;" title="Change highlight color" />'+
+        '<label title="Enable/disable highlight" style="display:inline-flex;align-items:center;cursor:pointer;flex-shrink:0;"><input type="checkbox" data-highlight-toggle="'+H(r)+'" '+(isDisabled?"":"checked")+' style="cursor:pointer;"/></label>'+
         nameHtml+
       '</div>'+
       '<div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">'+
@@ -1988,6 +2044,18 @@ function at(t){
       a.__ptHF[l]=s;
       for(var g=0;g<a.__ptAF.length;g++){if(a.__ptAF[g].username.toLowerCase()===l){a.__ptAF[g].color=s;break;}}
       A(!0);F(!0);nt();w();
+    };
+  }
+  for(var h=t.querySelectorAll("input[data-highlight-toggle]"),hi=0;hi<h.length;hi++){
+    h[hi].onchange=function(o){
+      var l=o.target.getAttribute("data-highlight-toggle"),checked=o.target.checked;
+      if(checked){
+        if(a.__ptHFD){delete a.__ptHFD[l];}
+      }else{
+        a.__ptHFD=a.__ptHFD||{};
+        a.__ptHFD[l]=!0;
+      }
+      A(!0);F(!0);nt();
     };
   }
   for(var r=t.querySelectorAll("button[data-remove-friend]"),i=0;i<r.length;i++){
