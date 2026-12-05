@@ -94,6 +94,31 @@ a.__ptAC=a.__ptAC||null;
 a.__ptLastSoundAt=a.__ptLastSoundAt||0;
 a.__ptIDBReady=Boolean(a.__ptIDBReady);
 a.__ptNPVisible=!1;
+a.__ptSettingsVisible=Boolean(a.__ptSettingsVisible);
+function loadBookmarkletSettings(){
+  try{
+    var saved=typeof localStorage!=="undefined"&&localStorage.getItem("pt_bookmarklet_settings");
+    if(saved){
+      var parsed=JSON.parse(saved);
+      if(a.__ptTH){
+        if(typeof parsed.bookmarkletBgOpacity==="number") a.__ptTH.bookmarkletBgOpacity=parsed.bookmarkletBgOpacity;
+        if(typeof parsed.bookmarkletTransparentBorders==="boolean") a.__ptTH.bookmarkletTransparentBorders=parsed.bookmarkletTransparentBorders;
+      }
+    }
+  }catch(e){}
+}
+function saveBookmarkletSettings(){
+  try{
+    if(typeof localStorage!=="undefined"){
+      var th=T();
+      localStorage.setItem("pt_bookmarklet_settings",JSON.stringify({
+        bookmarkletBgOpacity:th.bookmarkletBgOpacity,
+        bookmarkletTransparentBorders:th.bookmarkletTransparentBorders
+      }));
+    }
+  }catch(e){}
+}
+loadBookmarkletSettings();
 a.__ptSyncedAdd=a.__ptSyncedAdd||new Set();
 a.__ptRemovedPonies=a.__ptRemovedPonies||new Set();
 a.__ptSeenLineSigs=a.__ptSeenLineSigs||new WeakMap();
@@ -103,6 +128,7 @@ a.__ptLoaded=Boolean(a.__ptLoaded);
 a.__ptLogName=a.__ptLogName||"PT Log";
 a.__ptLogParent=a.__ptLogParent||null;
 a.__ptTH=CFG.theme;
+loadBookmarkletSettings();
 U=a.__ptSF;
 
 function T(){
@@ -144,7 +170,7 @@ function applyTheme(next){
     };
   }
   var th=T();
-  var bgOpacity=typeof th.bookmarkletBgOpacity==="number"?Math.max(0.1,Math.min(1,th.bookmarkletBgOpacity)):1;
+  var bgOpacity=typeof th.bookmarkletBgOpacity==="number"?Math.max(0,Math.min(1,th.bookmarkletBgOpacity)):1;
   var bgRgba=hexToRgba(th.bgColor,bgOpacity);
   var rowRgba=bgOpacity<0.99?"rgba(255,255,255,0.04)":bgRgba;
   var transBorders=Boolean(th.bookmarkletTransparentBorders);
@@ -160,15 +186,15 @@ function applyTheme(next){
   }
   st.textContent=
     ":root{--pt-bg:"+bgRgba+";--pt-row-bg:"+rowRgba+";--pt-text:"+th.textColor+";--pt-border:"+effBorder+";--pt-border-hover:"+effBorderHover+";--pt-btn:"+th.buttonColor+";--pt-btn-text:"+th.buttonTextColor+";}"+
-    "#pt-friends-only-modal,#pt-fo-add-popup,#pt-fo-confirm-popup,#pt-fo-log-popup,#pt-friends-only-hud,.pt-fo-toast{background:var(--pt-bg)!important;color:var(--pt-text);border-color:var(--pt-border)!important;"+(bgOpacity<1?"backdrop-filter:blur(6px);":"")+"}"+
+    "#pt-friends-only-modal,#pt-fo-add-popup,#pt-fo-confirm-popup,#pt-fo-log-popup,.pt-fo-toast{background:var(--pt-bg)!important;color:var(--pt-text);border-color:var(--pt-border)!important;"+(bgOpacity<1?"backdrop-filter:blur(6px);":"")+"}"+
     "#pt-fo-header,#pt-fo-tabs,#pt-fo-notif-panel,#pt-fo-list-items,#pt-fo-footer{background:transparent!important;}"+
-    "#pt-friends-only-modal:hover,#pt-friends-only-hud:hover,.pt-fo-theme-border:hover{border-color:var(--pt-border-hover)!important;}"+
+    "#pt-friends-only-modal:hover,.pt-fo-theme-border:hover{border-color:var(--pt-border-hover)!important;}"+
     ".pt-fo-row{background:var(--pt-row-bg)!important;color:var(--pt-text);border:"+boxBorderVal+"!important;transition:border-color .15s,opacity .15s;}"+
     ".pt-fo-row:hover{border-color:var(--pt-border-hover)!important;}"+
     ".pt-fo-btn-primary{background:var(--pt-btn);color:var(--pt-btn-text);border:"+boxBorderVal+";}"+
     ".pt-fo-btn-secondary{background:transparent;color:var(--pt-text);border:"+boxBorderVal+";}"+
     ".pt-fo-btn-primary:hover,.pt-fo-btn-secondary:hover{border-color:var(--pt-border-hover);opacity:0.92;}"+
-    (transBorders?"#pt-friends-only-modal,#pt-friends-only-modal *,#pt-friends-only-hud,#pt-fo-add-popup,#pt-fo-add-popup *,#pt-fo-confirm-popup,#pt-fo-confirm-popup *,#pt-fo-log-popup,#pt-fo-log-popup *,.pt-fo-toast{border-color:transparent!important;}":"")+
+    (transBorders?"#pt-friends-only-modal,#pt-friends-only-modal *,#pt-fo-add-popup,#pt-fo-add-popup *,#pt-fo-confirm-popup,#pt-fo-confirm-popup *,#pt-fo-log-popup,#pt-fo-log-popup *,.pt-fo-toast{border-color:transparent!important;}":"")+
     ".chat-line-name,.chat-line-author,.chat-line-name-content,[class*='chat-line-name'],[class*='chat-line-author'],.chat-author{cursor:pointer;}";
   var tabAll=c("pt-fo-tab-all"),tabFriends=c("pt-fo-tab-friends");
   if(tabAll&&tabFriends){
@@ -2013,7 +2039,7 @@ function G(t,e){
           ?'<span data-gift-wrap="'+H(rp.id)+'" title="Sending free gift..." style="display:inline-flex;flex-shrink:0;cursor:wait;"><button type="button" data-gift-pony="'+H(rp.id)+'" disabled style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);opacity:0.75;padding:3px 7px;border-radius:6px;font-size:10px;font-weight:bold;pointer-events:none;white-space:nowrap;">...</button></span>'
           :'<span data-gift-wrap="'+H(rp.id)+'" title="Send +100 Free Daily Gift to '+H(rp.name)+'" style="display:inline-flex;flex-shrink:0;cursor:pointer;"><button type="button" data-gift-pony="'+H(rp.id)+'" class="pt-fo-btn-primary" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);padding:3px 7px;border-radius:6px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">\\u{1F381} Gift</button></span>')
     :"";
-  n.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--pt-row-bg);color:"+th.textColor+";border:1px solid var(--pt-border);border-radius:8px;margin-bottom:6px;gap:6px;cursor:pointer;";
+  n.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:3px 6px;background:var(--pt-row-bg);color:"+th.textColor+";border:1px solid var(--pt-border);border-radius:6px;margin-bottom:3px;gap:4px;cursor:pointer;";
   if(e){
     var r=t.username.toLowerCase(),i=a.__ptHF[r]||t.color||th.buttonColor||"#ec4899";
     var isDisabled=Boolean(a.__ptHFD&&a.__ptHFD[r]);
@@ -2185,58 +2211,81 @@ function ht(){
 function gt(){
   applyTheme();
   if(c("pt-friends-only-modal"))return;
-  var th=T(),ns=getNotifSettings(),volPct=Math.round(ns.soundVolume*100);
+  var bgOp=typeof th.bookmarkletBgOpacity==="number"?th.bookmarkletBgOpacity:1;
+  var transVal=Math.max(0,Math.min(1,1-bgOp));
+  var transPct=Math.round(transVal*100);
+  var transBorders=Boolean(th.bookmarkletTransparentBorders);
   var t=J("div");
   t.id="pt-friends-only-modal";
-  t.style.cssText="display:none;position:fixed;top:60px;right:16px;width:390px;height:460px;min-width:300px;min-height:240px;background:var(--pt-bg);color:"+th.textColor+";border-radius:14px;border:2px solid var(--pt-border);box-shadow:0 12px 40px rgba(0,0,0,0.85);z-index:2147483647;font-family:system-ui,-apple-system,sans-serif;flex-direction:column;overflow:hidden;resize:both;";
+  t.style.cssText="display:flex;position:fixed;top:60px;right:16px;width:340px;height:420px;min-width:260px;min-height:220px;background:var(--pt-bg);color:"+th.textColor+";border-radius:12px;border:2px solid var(--pt-border);box-shadow:0 12px 40px rgba(0,0,0,0.85);z-index:2147483647;font-family:system-ui,-apple-system,sans-serif;flex-direction:column;overflow:hidden;resize:both;";
   t.innerHTML=
-    '<div id="pt-fo-header" style="padding:10px 12px;background:transparent;border-bottom:1px solid var(--pt-border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;cursor:move;gap:6px;">'+
-      '<span style="font-size:12px;font-weight:bold;color:'+th.textColor+';white-space:nowrap;">Pony Friends</span>'+
-      '<input id="pt-fo-search" type="text" placeholder="Search..." class="pt-fo-theme-border" style="background:transparent;border:1px solid var(--pt-border);color:'+th.textColor+';padding:4px 8px;border-radius:6px;font-size:11px;outline:none;flex:1;min-width:70px;" />'+
-      '<div style="display:flex;align-items:center;gap:4px;">'+
-        '<button id="pt-fo-notif-btn" title="Friend Login Notification Settings" style="background:'+(a.__ptNPVisible?th.buttonColor:"transparent")+';color:'+(a.__ptNPVisible?th.buttonTextColor:th.textColor)+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">&#128276;</button>'+
-        '<button id="pt-fo-backup-btn" style="background:#d97706;color:white;border:none;padding:4px 8px;border-radius:6px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">PT Log</button>'+
-        '<button id="pt-fo-close-btn" style="background:transparent;border:none;color:'+th.textColor+';font-size:16px;font-weight:bold;cursor:pointer;padding:2px 6px;border-radius:4px;" title="Close">\\u2715</button>'+
+    '<div id="pt-fo-header" style="padding:6px 8px;background:transparent;border-bottom:1px solid var(--pt-border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;cursor:move;gap:4px;">'+
+      '<span style="font-size:11px;font-weight:bold;color:'+th.textColor+';white-space:nowrap;">Pony Friends</span>'+
+      '<input id="pt-fo-search" type="text" placeholder="Search..." class="pt-fo-theme-border" style="background:transparent;border:1px solid var(--pt-border);color:'+th.textColor+';padding:3px 6px;border-radius:4px;font-size:11px;outline:none;flex:1;min-width:60px;" />'+
+      '<div style="display:flex;align-items:center;gap:3px;">'+
+        '<button id="pt-fo-notif-btn" title="Friend Login Notification Settings" style="background:'+(a.__ptNPVisible?th.buttonColor:"transparent")+';color:'+(a.__ptNPVisible?th.buttonTextColor:th.textColor)+';border:1px solid var(--pt-border);padding:2px 5px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">&#128276;</button>'+
+        '<button id="pt-fo-settings-btn" title="Bookmarklet Appearance Settings" style="background:'+(a.__ptSettingsVisible?th.buttonColor:"transparent")+';color:'+(a.__ptSettingsVisible?th.buttonTextColor:th.textColor)+';border:1px solid var(--pt-border);padding:2px 5px;border-radius:4px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">&#9881;&#65039;</button>'+
+        '<button id="pt-fo-backup-btn" style="background:#d97706;color:white;border:none;padding:3px 6px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">PT Log</button>'+
+        '<button id="pt-fo-close-btn" style="background:transparent;border:none;color:'+th.textColor+';font-size:14px;font-weight:bold;cursor:pointer;padding:1px 4px;border-radius:4px;" title="Close">&#10005;</button>'+
       '</div>'+
     '</div>'+
-    '<div id="pt-fo-tabs" style="display:flex;background:transparent;border-bottom:1px solid var(--pt-border);padding:4px 8px;gap:6px;flex-shrink:0;">'+
-      '<button id="pt-fo-tab-all" style="flex:1;background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);padding:5px 8px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">All Ponies</button>'+
-      '<button id="pt-fo-tab-friends" style="flex:1;background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:5px 8px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">Friends</button>'+
+    '<div id="pt-fo-tabs" style="display:flex;background:transparent;border-bottom:1px solid var(--pt-border);padding:2px 6px;gap:4px;flex-shrink:0;">'+
+      '<button id="pt-fo-tab-all" style="flex:1;background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:4px;font-size:11px;font-weight:bold;cursor:pointer;">All Ponies</button>'+
+      '<button id="pt-fo-tab-friends" style="flex:1;background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:4px;font-size:11px;font-weight:bold;cursor:pointer;">Friends</button>'+
     '</div>'+
-    '<div id="pt-fo-notif-panel" style="display:'+(a.__ptNPVisible?"flex":"none")+';flex-direction:column;gap:7px;padding:10px 12px;background:transparent;color:'+th.textColor+';border-bottom:1px solid var(--pt-border);font-size:11px;flex-shrink:0;">'+
+    '<div id="pt-fo-notif-panel" style="display:'+(a.__ptNPVisible?"flex":"none")+';flex-direction:column;gap:6px;padding:8px 10px;background:transparent;color:'+th.textColor+';border-bottom:1px solid var(--pt-border);font-size:11px;flex-shrink:0;">'+
       '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'+
         '<span style="font-weight:bold;">Notifications</span>'+
-        '<button type="button" id="pt-fo-notif-close" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:2px 8px;border-radius:6px;font-size:10px;font-weight:bold;cursor:pointer;">Close</button>'+
+        '<button type="button" id="pt-fo-notif-close" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:2px 6px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;">Close</button>'+
       '</div>'+
-      '<div style="display:flex;flex-wrap:wrap;gap:6px 10px;">'+
-        '<label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="pt-fo-ns-enabled" '+(ns.enabled?"checked":"")+' /><span>Enabled</span></label>'+
-        '<label style="display:flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" id="pt-fo-ns-every" '+(ns.notifyEveryMessage?"checked":"")+' /><span>Every message</span></label>'+
+      '<div style="display:flex;flex-wrap:wrap;gap:4px 8px;">'+
+        '<label style="display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="pt-fo-ns-enabled" '+(ns.enabled?"checked":"")+' /><span>Enabled</span></label>'+
+        '<label style="display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="pt-fo-ns-every" '+(ns.notifyEveryMessage?"checked":"")+' /><span>Every message</span></label>'+
       '</div>'+
-      '<div style="display:flex;align-items:center;gap:8px;">'+
-        '<span style="min-width:74px;opacity:0.88;">Duration (s):</span>'+
-        '<input type="number" id="pt-fo-ns-dur" min="0.5" max="30" step="0.5" value="'+ns.duration+'" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:6px;font-size:11px;width:70px;outline:none;" />'+
+      '<div style="display:flex;align-items:center;gap:6px;">'+
+        '<span style="min-width:70px;opacity:0.88;">Duration (s):</span>'+
+        '<input type="number" id="pt-fo-ns-dur" min="0.5" max="30" step="0.5" value="'+ns.duration+'" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:2px 4px;border-radius:4px;font-size:11px;width:60px;outline:none;" />'+
       '</div>'+
-      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">'+
-        '<button type="button" id="pt-fo-ns-mute" class="pt-fo-btn-secondary" style="background:'+(ns.muted?"#4b5563":"transparent")+';color:'+(ns.muted?"#e5e7eb":th.textColor)+';border:1px solid '+(ns.muted?"#6b7280":"var(--pt-border)")+';border-radius:6px;padding:3px 9px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">'+(ns.muted?"\\u{1F507} Muted":"\\u{1F50A} Sound")+'</button>'+
-        '<select id="pt-fo-ns-type" style="background:var(--pt-bg);color:'+th.textColor+';border:1px solid var(--pt-border);border-radius:6px;padding:2px 6px;font-size:10px;cursor:pointer;">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'+
+        '<button type="button" id="pt-fo-ns-mute" class="pt-fo-btn-secondary" style="background:'+(ns.muted?"#4b5563":"transparent")+';color:'+(ns.muted?"#e5e7eb":th.textColor)+';border:1px solid '+(ns.muted?"#6b7280":"var(--pt-border)")+';border-radius:4px;padding:2px 6px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">'+(ns.muted?"\\u{1F507} Muted":"\\u{1F50A} Sound")+'</button>'+
+        '<select id="pt-fo-ns-type" style="background:var(--pt-bg);color:'+th.textColor+';border:1px solid var(--pt-border);border-radius:4px;padding:2px 4px;font-size:10px;cursor:pointer;">'+
           '<option value="chime"'+(ns.soundType==="chime"?" selected":"")+'>Gentle Chime</option>'+
           '<option value="bell"'+(ns.soundType==="bell"?" selected":"")+'>Soft Bell</option>'+
           '<option value="soft"'+(ns.soundType==="soft"?" selected":"")+'>Warm Drop</option>'+
           '<option value="dew"'+(ns.soundType==="dew"?" selected":"")+'>Wind Chime</option>'+
         '</select>'+
       '</div>'+
-      '<div style="display:flex;align-items:center;gap:8px;">'+
-        '<span style="min-width:74px;opacity:0.88;">Volume: <strong id="pt-fo-ns-vol-val">'+volPct+'%</strong></span>'+
+      '<div style="display:flex;align-items:center;gap:6px;">'+
+        '<span style="min-width:70px;opacity:0.88;">Volume: <strong id="pt-fo-ns-vol-val">'+volPct+'%</strong></span>'+
         '<input type="range" id="pt-fo-ns-vol" min="0" max="100" step="5" value="'+volPct+'" style="flex:1;cursor:pointer;" />'+
       '</div>'+
     '</div>'+
-    '<div id="pt-fo-list-items" style="padding:12px;overflow-y:auto;flex:1;background:transparent;"></div>'+
-    '<div id="pt-fo-footer" style="padding:8px 10px;background:transparent;border-top:1px solid var(--pt-border);display:flex;gap:6px;flex-shrink:0;align-items:center;">'+
-      '<button id="pt-fo-copy-all" class="pt-fo-btn-primary" style="flex:1;background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);padding:6px 8px;border-radius:8px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">Copy Names</button>'+
-      '<button id="pt-fo-save-txt" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:6px 10px;border-radius:8px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">.TXT</button>'+
-      '<button id="pt-fo-save-json" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:6px 10px;border-radius:8px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">.JSON</button>'+
-      '<button id="pt-fo-reset-btn" style="background:#ef4444;color:white;border:none;padding:6px 10px;border-radius:8px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">Reset</button>'+
-    '</div>';
+    '<div id="pt-fo-settings-panel" style="display:'+(a.__ptSettingsVisible?"flex":"none")+';flex-direction:column;gap:6px;padding:8px 10px;background:transparent;color:'+th.textColor+';border-bottom:1px solid var(--pt-border);font-size:11px;flex-shrink:0;">'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'+
+        '<span style="font-weight:bold;">Bookmarklet Settings</span>'+
+        '<button type="button" id="pt-fo-settings-close" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:2px 6px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;">Close</button>'+
+      '</div>'+
+      '<div style="display:flex;flex-direction:column;gap:3px;">'+
+        '<div style="display:flex;align-items:center;justify-content:space-between;">'+
+          '<span style="opacity:0.88;">Transparency: <strong id="pt-fo-trans-val">'+transPct+'%</strong></span>'+
+        '</div>'+
+        '<input type="range" id="pt-fo-trans-range" min="0" max="1.0" step="0.05" value="'+transVal+'" style="width:100%;cursor:pointer;" />'+
+      '</div>'+
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'+
+        '<span style="opacity:0.88;">Transparent Borders</span>'+
+        '<input type="checkbox" id="pt-fo-border-chk" '+(transBorders?"checked":"")+' style="cursor:pointer;" />'+
+      '</div>'+
+      '<div style="display:flex;flex-direction:column;gap:4px;padding-top:4px;border-top:1px solid var(--pt-border);">'+
+        '<span style="font-weight:bold;opacity:0.9;">Export & Data</span>'+
+        '<div style="display:flex;gap:4px;flex-wrap:wrap;">'+
+          '<button id="pt-fo-copy-all" class="pt-fo-btn-primary" style="flex:1;min-width:70px;background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">Copy Names</button>'+
+          '<button id="pt-fo-save-txt" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">.TXT</button>'+
+          '<button id="pt-fo-save-json" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">.JSON</button>'+
+          '<button id="pt-fo-reset-btn" style="background:#ef4444;color:white;border:none;padding:3px 6px;border-radius:4px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">Reset</button>'+
+        '</div>'+
+      '</div>'+
+    '</div>'+
+    '<div id="pt-fo-list-items" style="padding:6px;overflow-y:auto;flex:1;background:transparent;"></div>';
   (u.body||u.documentElement).appendChild(t);
   it(t,c("pt-fo-header"));
   function e(d,m,v){
@@ -2257,9 +2306,51 @@ function gt(){
       unlockAudio();
       a.__ptNPVisible=!a.__ptNPVisible;
       nPanel.style.display=a.__ptNPVisible?"flex":"none";
+      if(a.__ptNPVisible){a.__ptSettingsVisible=!1;var sp=c("pt-fo-settings-panel");sp&&(sp.style.display="none");}
       applyTheme();
       syncNotifPanelInputs();
     };
+  }
+  var stBtn=c("pt-fo-settings-btn"),stPanel=c("pt-fo-settings-panel");
+  var transRange=c("pt-fo-trans-range"),transValEl=c("pt-fo-trans-val"),borderChk=c("pt-fo-border-chk"),stClose=c("pt-fo-settings-close");
+  if(stBtn&&stPanel){
+    stBtn.onclick=function(){
+      a.__ptSettingsVisible=!a.__ptSettingsVisible;
+      stPanel.style.display=a.__ptSettingsVisible?"flex":"none";
+      if(a.__ptSettingsVisible){a.__ptNPVisible=!1;var np=c("pt-fo-notif-panel");np&&(np.style.display="none");}
+      applyTheme();
+      syncSettingsPanelInputs();
+    };
+  }
+  stClose&&(stClose.onclick=function(){
+    a.__ptSettingsVisible=!1;
+    stPanel.style.display="none";
+    applyTheme();
+    syncSettingsPanelInputs();
+  });
+  transRange&&(transRange.oninput=function(){
+    var v=Number(transRange.value);
+    var newOpacity=Math.max(0,Math.min(1,1-v));
+    transValEl&&(transValEl.textContent=Math.round((1-newOpacity)*100)+"%");
+    applyTheme({bookmarkletBgOpacity:newOpacity});
+    saveBookmarkletSettings();
+  });
+  borderChk&&(borderChk.onchange=function(){
+    applyTheme({bookmarkletTransparentBorders:borderChk.checked});
+    saveBookmarkletSettings();
+  });
+  function syncSettingsPanelInputs(){
+    var th=T();
+    var bgOp=typeof th.bookmarkletBgOpacity==="number"?th.bookmarkletBgOpacity:1;
+    var tv=Math.max(0,Math.min(1,1-bgOp));
+    if(transRange) transRange.value=tv;
+    if(transValEl) transValEl.textContent=Math.round(tv*100)+"%";
+    if(borderChk) borderChk.checked=Boolean(th.bookmarkletTransparentBorders);
+    if(stBtn){
+      stBtn.style.background=a.__ptSettingsVisible?th.buttonColor:"transparent";
+      stBtn.style.color=a.__ptSettingsVisible?th.buttonTextColor:th.textColor;
+      stBtn.style.border=boxBorderVal;
+    }
   }
   var nsEn=c("pt-fo-ns-enabled"),nsEv=c("pt-fo-ns-every"),nsDur=c("pt-fo-ns-dur"),nsMute=c("pt-fo-ns-mute"),nsVol=c("pt-fo-ns-vol"),nsVolV=c("pt-fo-ns-vol-val"),nsTyp=c("pt-fo-ns-type"),nsClose=c("pt-fo-notif-close");
   nsEn&&(nsEn.onchange=function(){updateNotifSettings({enabled:nsEn.checked});});
@@ -2341,41 +2432,35 @@ function gt(){
   L();
 }
 function lt(){
-  gt();
-  if(!c("pt-friends-only-hud")){
-    var th=T();
-    var t=J("button");
-    t.id="pt-friends-only-hud";
-    t.className="pt-fo-theme-border";
-    t.style.cssText="position:fixed;top:14px;right:16px;background:var(--pt-bg);color:"+th.textColor+";width:42px;height:42px;border-radius:12px;font-size:20px;font-weight:bold;z-index:2147483647;box-shadow:0 8px 32px rgba(0,0,0,0.85);border:2px solid var(--pt-border);font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer;pointer-events:auto;user-select:none;";
-    t.innerHTML="<span>\\u{1F984}</span>";
-    t.title="Open Pony Friends";
-    (u.body||u.documentElement).appendChild(t);
-    it(t,t);
-    t.onclick=function(){
-      var e=c("pt-friends-only-modal");
-      if(e){
-        if(e.style.display==="none"||!e.style.display){
-          e.style.display="flex";ht();L();refreshGiftButtonsInDom();syncRegisteredPonies();
-        }else{
-          var n=c("pt-fo-list-items");
-          n&&k&&(z=q(n),C=n.scrollTop);
-          e.style.display="none";
-        }
-      }
-    };
+  var e=c("pt-friends-only-modal");
+  if(!e){
+    gt();
+    return;
+  }
+  if(e.style.display==="none"||!e.style.display){
+    e.style.display="flex";ht();L();refreshGiftButtonsInDom();syncRegisteredPonies();
+  }else{
+    var n=c("pt-fo-list-items");
+    n&&k&&(z=q(n),C=n.scrollTop);
+    e.style.display="none";
   }
 }
-var existingHud=c("pt-friends-only-hud");
-if(existingHud){
-  var existingModal=c("pt-friends-only-modal");
-  existingHud.style.display=existingHud.style.display==="none"?"flex":"none";
-  existingModal&&(existingModal.style.display="none");
+var existingModal=c("pt-friends-only-modal");
+if(existingModal){
+  if(existingModal.style.display==="none"||!existingModal.style.display){
+    existingModal.style.display="flex";
+    ht();L();refreshGiftButtonsInDom();syncRegisteredPonies();
+  }else{
+    var n=c("pt-fo-list-items");
+    n&&k&&(z=q(n),C=n.scrollTop);
+    existingModal.style.display="none";
+  }
   applyTheme();
   unlockAudio();
   syncRegisteredPonies();
   return;
 }
+gt();
 unlockAudio();
 setInterval(nt,2000);
 var yt=new MutationObserver(function(t){
