@@ -139,6 +139,8 @@
       "type": "object",
       "properties": {
         "uid": { "type": "string", "maxLength": 128 },
+        "unlockedBadges": { "type": "array", "description": "Verified badge IDs unlocked by this account" },
+        "badgeProofPonyId": { "type": "string", "maxLength": 128 },
         "onboardingCompleted": { "type": "boolean" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
@@ -199,7 +201,7 @@
     },
     "/badgePages/{statusId}": {
       "schema": { "$ref": "#/entities/BadgePage" },
-      "description": "Secret badge information pages restricted to authenticated users"
+      "description": "Private badge information pages restricted to badge owners and site administrators"
     },
     "/storeBorders/{id}": {
       "schema": { "$ref": "#/entities/StoreBorder" },

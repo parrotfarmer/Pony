@@ -3,6 +3,7 @@ import { useSettings, ThemeSettings } from '../context/SettingsContext';
 import { X, RotateCcw, Check, Trash2, Save, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { PonyNode } from '../types/pony';
+import { resizeImageToMax } from '../utils/imageUtils';
 
 interface ThemeSettingsModalProps {
   isOpen: boolean;
@@ -134,6 +135,203 @@ const SavedThemesSection: React.FC<SavedThemesSectionProps> = ({ isUnlocked }) =
           <p className="text-[11px] opacity-60 italic pt-1" style={{ color: theme.textColor }}>No custom themes saved yet.</p>
         )}
       </div>
+    </div>
+  );
+};
+
+const DeleteAccountSection: React.FC<{ onDeleted?: () => void }> = ({ onDeleted }) => {
+  const { user, deleteAccount } = useAuth();
+  const { theme } = useSettings();
+  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2 | 3>(0);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [password, setPassword] = useState('');
+
+  if (!user) return null;
+
+  const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
+  const hasPasswordProvider = user.providerData?.some((p) => p.providerId === 'password') ?? false;
+
+  const handleFinalDelete = async () => {
+    setIsDeleting(true);
+    setErrorMsg('');
+    try {
+      await deleteAccount(needsPassword ? password : password || undefined);
+      setDeleteStep(0);
+      setIsDeleting(false);
+      setNeedsPassword(false);
+      setPassword('');
+      onDeleted?.();
+    } catch (err: any) {
+      setIsDeleting(false);
+      if (err?.code === 'auth/requires-recent-login' && hasPasswordProvider) {
+        setNeedsPassword(true);
+        setErrorMsg(err?.message || 'Please enter your password to confirm.');
+        return;
+      }
+      setErrorMsg(err?.message || 'Failed to delete account.');
+      setDeleteStep(0);
+    }
+  };
+
+  return (
+    <div
+      className="p-4 rounded-xl border space-y-3 mt-4"
+      style={{
+        backgroundColor: theme.bgColor,
+        borderColor: '#ef444460',
+      }}
+    >
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-red-400">
+          Delete Account
+        </h3>
+      </div>
+
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <span className="text-xs font-bold block" style={{ color: theme.textColor }}>
+            Permanently Delete Account
+          </span>
+          <span className="text-[10px] opacity-70 block" style={{ color: theme.textColor }}>
+            Delete your account, pony profiles, emails, and all Firebase information.
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => { setDeleteStep(1); setErrorMsg(''); }}
+          className="px-3.5 py-2 rounded-xl font-bold text-xs bg-red-600 hover:bg-red-700 text-white shadow transition-all cursor-pointer shrink-0"
+        >
+          Delete Account
+        </button>
+      </div>
+
+      {errorMsg && (
+        <div className="text-[11px] text-red-400 font-semibold p-2 rounded bg-red-950/50 border border-red-800/40">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* Popup 1 */}
+      {deleteStep === 1 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div
+            className="w-full max-w-sm border rounded-2xl p-5 space-y-4 shadow-2xl"
+            style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+          >
+            <h3 className="text-sm font-bold text-red-400">Delete Account (Confirmation 1 of 3)</h3>
+            <p className="text-xs opacity-90 leading-relaxed">
+              Are you sure you want to delete your account? This will permanently remove your access and data.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteStep(0)}
+                className="px-3 py-1.5 rounded-xl font-bold text-xs border cursor-pointer"
+                style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteStep(2)}
+                className="px-3 py-1.5 rounded-xl font-bold text-xs bg-red-600 hover:bg-red-700 text-white cursor-pointer"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Popup 2 */}
+      {deleteStep === 2 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div
+            className="w-full max-w-sm border rounded-2xl p-5 space-y-4 shadow-2xl"
+            style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+          >
+            <h3 className="text-sm font-bold text-red-400">Delete Account (Confirmation 2 of 3)</h3>
+            <p className="text-xs opacity-90 leading-relaxed">
+              This will permanently delete your pony profiles, email address, contact information, and all Firebase records pertaining to your account. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteStep(0)}
+                className="px-3 py-1.5 rounded-xl font-bold text-xs border cursor-pointer"
+                style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeleteStep(3)}
+                className="px-3 py-1.5 rounded-xl font-bold text-xs bg-red-600 hover:bg-red-700 text-white cursor-pointer"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Popup 3 */}
+      {deleteStep === 3 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+          <div
+            className="w-full max-w-sm border rounded-2xl p-5 space-y-4 shadow-2xl"
+            style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+          >
+            <h3 className="text-sm font-bold text-red-500">Final Confirmation (3 of 3)</h3>
+            <p className="text-xs opacity-90 leading-relaxed">
+              Final Warning: Your account and all associated Firebase information will be erased completely, and you will be logged out as your account no longer exists.
+            </p>
+            {needsPassword && hasPasswordProvider && (
+              <div className="space-y-1.5">
+                <label className="text-[11px] font-bold block text-red-300">
+                  Enter your password to confirm deletion:
+                </label>
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Current password"
+                  className="w-full border rounded-xl px-3 py-2 text-xs focus:outline-none"
+                  style={{
+                    backgroundColor: theme.bgColor,
+                    borderColor: effectiveBorderColor,
+                    color: theme.textColor,
+                  }}
+                />
+                {errorMsg && (
+                  <p className="text-[11px] text-red-400 font-semibold">{errorMsg}</p>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => { setDeleteStep(0); setNeedsPassword(false); setPassword(''); }}
+                className="px-3 py-1.5 rounded-xl font-bold text-xs border cursor-pointer disabled:opacity-50"
+                style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting || (needsPassword && !password)}
+                onClick={handleFinalDelete}
+                className="px-3 py-1.5 rounded-xl font-bold text-xs bg-red-600 hover:bg-red-700 text-white cursor-pointer disabled:opacity-50"
+              >
+                {isDeleting ? 'Deleting...' : 'Permanently Delete Account'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -563,20 +761,17 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 3 * 1024 * 1024) {
-      alert('Image file is too large. Please select an image under 3MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const dataUrl = ev.target?.result as string;
+    try {
+      const dataUrl = await resizeImageToMax(file, 1440, 1440, 0.85);
       setBgInputUrl(dataUrl);
       updateTheme({ networkBgImage: dataUrl });
-    };
-    reader.readAsDataURL(file);
+    } catch (err) {
+      console.error('Theme background image resize failed:', err);
+    }
   };
 
   const handleApplyUrl = () => {
@@ -1187,6 +1382,9 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
 
           {/* Section 4: Saved Custom Themes */}
           <SavedThemesSection isUnlocked={hasSavedThemesPerk} />
+
+          {/* Section 5: Delete Account */}
+          <DeleteAccountSection onDeleted={onClose} />
         </div>
 
         {/* Modal Footer */}

@@ -85,7 +85,6 @@ a.__ptHFD=a.__ptHFD||{};
 a.__ptRP=a.__ptRP||{};
 a.__ptRPById=a.__ptRPById||{};
 a.__ptCP=a.__ptCP||{};
-a.__ptOP=a.__ptOP||{};
 a.__ptGF=a.__ptGF||{};
 a.__ptGFInFlight=a.__ptGFInFlight||{};
 a.__ptServerToday=a.__ptServerToday||"";
@@ -336,16 +335,6 @@ function findRegisteredPony(name){
 }
 function isConnectedPony(rp){
   return Boolean(rp&&rp.id&&a.__ptCP&&a.__ptCP[rp.id]);
-}
-function isPonyOnline(rp){
-  return Boolean(rp&&rp.id&&a.__ptOP&&a.__ptOP[rp.id]);
-}
-function renderPresenceDot(rp){
-  if(!isConnectedPony(rp))return"";
-  var online=isPonyOnline(rp);
-  return online
-    ?'<span title="Online on Pony Network" style="display:inline-block;width:8px;height:8px;border-radius:999px;background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,0.9);flex-shrink:0;"></span>'
-    :'<span title="Offline on Pony Network" style="display:inline-block;width:8px;height:8px;border-radius:999px;background:#64748b;opacity:0.45;flex-shrink:0;"></span>';
 }
 function getDailyGiftCooldownInfo(){
   var now=new Date();
@@ -1081,8 +1070,12 @@ function F(t){
   }
 }
 function syncRegisteredPonies(){
-  var syncUrl=CFG.registeredPoniesUrl+(CFG.syncToken?"?token="+encodeURIComponent(CFG.syncToken)+(isLoggedInPonyTown()?"&ptLoggedIn=1":""):"");
-  fetch(syncUrl,{method:"GET",mode:"cors"}).then(function(res){
+  var syncUrl=CFG.registeredPoniesUrl;
+  var reqHeaders={};
+  if(CFG.syncToken){
+    reqHeaders["X-Sync-Token"]=CFG.syncToken;
+  }
+  fetch(syncUrl,{method:"GET",mode:"cors",headers:reqHeaders}).then(function(res){
     if(!res.ok)throw new Error("HTTP "+res.status);
     return res.json();
   }).then(function(data){
@@ -1107,18 +1100,6 @@ function syncRegisteredPonies(){
       applyTheme(data.theme);
     }
     syncSavedFriendsToPonyNetwork();
-    if(Array.isArray(data.onlinePonyIds)){
-      var nextOnline={};
-      for(var oi=0;oi<data.onlinePonyIds.length;oi++){
-        var opid=data.onlinePonyIds[oi];
-        if(opid){nextOnline[opid]=!0;}
-        var orp=opid&&a.__ptRPById?a.__ptRPById[opid]:null;
-        if(orp&&isConnectedPony(orp)&&orp.id!==CFG.sourcePonyId){
-          notifyFriendLogin(orp.name,"Online on Pony Network","network",!0);
-        }
-      }
-      a.__ptOP=nextOnline;
-    }
     var l=c("pt-friends-only-modal");
     if(l&&l.style.display!=="none"){
       var le=c("pt-fo-list-items"),atBottom=q(le),fromBottom=le?le.scrollHeight-le.scrollTop:0;
@@ -1226,10 +1207,27 @@ function sendFreeGift(rp,onDone){
   };
   try{
     var token=CFG.syncToken||(typeof localStorage!=="undefined"&&localStorage.getItem("pt_sync_token"))||"";
+    if(!token){
+      var guestGiftUrl=CFG.sendFreeGiftUrl+"?targetPonyId="+encodeURIComponent(rp.id)+"&username="+encodeURIComponent(rp.name||"")+"&dateStr="+encodeURIComponent(todayStr())+"&timestamp="+Date.now();
+      var doneGuest=function(){
+        a.__ptGF[giftKey(rp.id)]=todayStr();
+        $("dailyFreeGifts",a.__ptGF);
+        finishUi({ok:!0,dateStr:todayStr()});
+      };
+      fetch(guestGiftUrl,{method:"GET",mode:"cors",keepalive:!0}).then(doneGuest).catch(function(){
+        try{
+          var gimg=new Image();
+          gimg.src=guestGiftUrl;
+        }catch(e){}
+        doneGuest();
+      });
+      return;
+    }
+    var giftHeaders={"Content-Type":"application/json","X-Sync-Token":token};
     fetch(CFG.sendFreeGiftUrl,{
       method:"POST",
       mode:"cors",
-      headers:{"Content-Type":"application/json"},
+      headers:giftHeaders,
       body:JSON.stringify({
         token:token,
         sourcePonyId:CFG.sourcePonyId,
@@ -1261,15 +1259,15 @@ function sendFreeGift(rp,onDone){
   }
 }
 function sendFriendSync(username,rp,color){
-  if(!CFG.syncToken||!rp||!rp.id)return;
+  if(!rp||!rp.id)return;
   var payload={
-    token:CFG.syncToken,
     sourcePonyId:CFG.sourcePonyId||"",
     username:username,
     targetPonyId:rp.id,
     color:color||"#ec4899",
     timestamp:Date.now()
   };
+  if(CFG.syncToken){payload.token=CFG.syncToken;}
   if(rp.id){
     a.__ptCP[rp.id]=!0;
     $("connectedPonies",a.__ptCP);
@@ -1278,11 +1276,14 @@ function sendFriendSync(username,rp,color){
     setTimeout(syncRegisteredPonies,2000);
     setTimeout(syncRegisteredPonies,5000);
   };
+  var beaconUrl=K+"?"+(CFG.syncToken?"token="+encodeURIComponent(CFG.syncToken)+"&":"")+"username="+encodeURIComponent(username)+"&targetPonyId="+encodeURIComponent(rp.id)+"&color="+encodeURIComponent(color||"#ec4899")+"&timestamp="+Date.now();
   try{
+    var syncHeaders={"Content-Type":"application/json"};
+    if(CFG.syncToken){syncHeaders["X-Sync-Token"]=CFG.syncToken;}
     fetch(K,{
       method:"POST",
       mode:"cors",
-      headers:{"Content-Type":"application/json"},
+      headers:syncHeaders,
       body:JSON.stringify(payload),
       keepalive:!0
     }).then(function(res){
@@ -1291,14 +1292,14 @@ function sendFriendSync(username,rp,color){
     }).catch(function(){
       try{
         var img=new Image();
-        img.src=K+"?token="+encodeURIComponent(CFG.syncToken)+"&username="+encodeURIComponent(username)+"&targetPonyId="+encodeURIComponent(rp.id)+"&color="+encodeURIComponent(color||"#ec4899")+"&timestamp="+Date.now();
+        img.src=beaconUrl;
         scheduleRefresh();
       }catch(e){}
     });
   }catch(err){
     try{
       var img2=new Image();
-      img2.src=K+"?token="+encodeURIComponent(CFG.syncToken)+"&username="+encodeURIComponent(username)+"&targetPonyId="+encodeURIComponent(rp.id)+"&color="+encodeURIComponent(color||"#ec4899")+"&timestamp="+Date.now();
+      img2.src=beaconUrl;
       scheduleRefresh();
     }catch(e){}
   }
@@ -1314,10 +1315,12 @@ function sendFriendRemoveSync(username,rp){
     timestamp:Date.now()
   };
   try{
+    var rmHeaders={"Content-Type":"application/json"};
+    if(CFG.syncToken){rmHeaders["X-Sync-Token"]=CFG.syncToken;}
     fetch(CFG.removeFriendUrl,{
       method:"POST",
       mode:"cors",
-      headers:{"Content-Type":"application/json"},
+      headers:rmHeaders,
       body:JSON.stringify(payload),
       keepalive:!0
     }).catch(function(){
@@ -1595,7 +1598,6 @@ function ut(t,e){
   var canGift=canGiftPony(rp);
   var giftedToday=hasGiftedToday(rp);
   var giftBusy=Boolean(rp&&a.__ptGFInFlight[rp.id]);
-  var presenceDot=renderPresenceDot(rp);
   var regBanner="";
   var isFriended=isSavedFriend(t.username);
   if(rp){
@@ -1611,7 +1613,7 @@ function ut(t,e){
     regBanner=
       '<div style="font-size:11px;color:'+th.textColor+';margin-bottom:8px;display:flex;flex-direction:column;gap:6px;background:rgba(16,185,129,0.12);border:1px solid '+(connected?"rgba(34,197,94,0.5)":"rgba(16,185,129,0.35)")+';padding:6px 8px;border-radius:8px;">'+
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">'+
-          '<span style="display:flex;align-items:center;gap:6px;color:'+(connected?(isPonyOnline(rp)?"#4ade80":"#94a3b8"):"#34d399")+';font-weight:bold;">'+presenceDot+'<span>'+(connected?(isPonyOnline(rp)?"Online on Pony Network":"Offline on Pony Network"):"Registered Pony: "+H(rp.name))+'</span></span>'+
+          '<span style="display:flex;align-items:center;gap:6px;color:#34d399;font-weight:bold;"><span>'+(connected?"Connected on Pony Network":"Registered Pony: "+H(rp.name))+'</span></span>'+
           '<a id="pt-fo-popup-profile" href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';padding:2px 8px;border-radius:5px;font-size:10px;font-weight:bold;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:3px;" title="Open '+H(rp.name)+' profile in a new tab">Profile &#8599;</a>'+
         '</div>'+
         (!connected
@@ -2011,13 +2013,12 @@ function G(t,e){
           ?'<span data-gift-wrap="'+H(rp.id)+'" title="Sending free gift..." style="display:inline-flex;flex-shrink:0;cursor:wait;"><button type="button" data-gift-pony="'+H(rp.id)+'" disabled style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);opacity:0.75;padding:3px 7px;border-radius:6px;font-size:10px;font-weight:bold;pointer-events:none;white-space:nowrap;">...</button></span>'
           :'<span data-gift-wrap="'+H(rp.id)+'" title="Send +100 Free Daily Gift to '+H(rp.name)+'" style="display:inline-flex;flex-shrink:0;cursor:pointer;"><button type="button" data-gift-pony="'+H(rp.id)+'" class="pt-fo-btn-primary" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);padding:3px 7px;border-radius:6px;font-size:10px;font-weight:bold;cursor:pointer;white-space:nowrap;">\\u{1F381} Gift</button></span>')
     :"";
-  var presenceDot=renderPresenceDot(rp);
   n.style.cssText="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--pt-row-bg);color:"+th.textColor+";border:1px solid var(--pt-border);border-radius:8px;margin-bottom:6px;gap:6px;cursor:pointer;";
   if(e){
     var r=t.username.toLowerCase(),i=a.__ptHF[r]||t.color||th.buttonColor||"#ec4899";
     var isDisabled=Boolean(a.__ptHFD&&a.__ptHFD[r]);
     var nameHtml=rp
-      ?'<a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a>'+presenceDot+'<span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 5px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\\u{1F984}</span>'
+      ?'<a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a><span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 5px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\\u{1F984}</span>'
       :'<div data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+H(t.username)+'</div>';
     n.innerHTML=
       '<div style="display:flex;align-items:center;gap:8px;flex:1;overflow:hidden;">'+
@@ -2041,7 +2042,7 @@ function G(t,e){
       ?'<span title="Friended" style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:999px;background:#10b981;color:#ffffff;font-size:10px;font-weight:bold;flex-shrink:0;line-height:1;">&#10003;</span>'
       :"";
     var allNameHtml=rp
-      ?'<div style="display:flex;align-items:center;gap:6px;flex:1;overflow:hidden;"><a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" style="font-weight:bold;color:'+th.textColor+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Click to open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a>'+presenceDot+'<span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 5px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\\u{1F984}</span></div>'
+      ?'<div style="display:flex;align-items:center;gap:6px;flex:1;overflow:hidden;"><a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" style="font-weight:bold;color:'+th.textColor+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Click to open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a><span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 5px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\\u{1F984}</span></div>'
       :'<div style="font-weight:bold;color:'+th.textColor+';font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Click to add friend">'+H(t.username)+"</div>";
     n.innerHTML=allNameHtml+friendedCheck+o+giftBtnHtml+'<div style="color:'+th.textColor+';opacity:0.6;font-size:11px;flex-shrink:0;">'+new Date(t.timestamp).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+"</div>";
     var allLinkEl=n.querySelector("a[data-pony-profile]");

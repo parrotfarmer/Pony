@@ -25,12 +25,25 @@ function loadFirebaseConfig(): FirebaseConfig {
 }
 
 const firebaseConfig = loadFirebaseConfig();
-const SYNC_SECRET =
-  process.env.BOOKMARKLET_SYNC_SECRET ||
-  process.env.SESSION_SECRET ||
-  firebaseConfig.apiKey ||
-  firebaseConfig.projectId ||
-  'pony-network-secure-sync-secret';
+const SYNC_SECRET_PATH = path.join(os.tmpdir(), 'pony-network-sync-secret.key');
+function resolveSyncSecret(): string {
+  const envSecret = process.env.BOOKMARKLET_SYNC_SECRET || process.env.SESSION_SECRET;
+  if (envSecret && envSecret.trim()) {
+    return envSecret.trim();
+  }
+  try {
+    if (fs.existsSync(SYNC_SECRET_PATH)) {
+      const existing = fs.readFileSync(SYNC_SECRET_PATH, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SYNC_SECRET_PATH, generated, { encoding: 'utf8', mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+const SYNC_SECRET = resolveSyncSecret();
 
 interface RegisteredPonySummary {
   id: string;
@@ -95,9 +108,6 @@ const dailyFreeGiftsByUid = new Map<string, Record<string, string>>();
 const connectedPoniesByUid = new Map<string, string[]>();
 const themeByUid = new Map<string, BookmarkletThemeSummary>();
 const syncedTokenCache = new Map<string, { uid: string; expiresAt: number }>();
-const ONLINE_TTL_MS = 3 * 60 * 1000;
-const onlinePoniesById = new Map<string, number>();
-const verifiedOwnershipCache = new Map<string, { owned: boolean; expiresAt: number }>();
 
 function getTodayUtcDateStr(): string {
   return new Date().toISOString().split('T')[0];
@@ -365,66 +375,6 @@ async function verifyPonyOwnership(uid: string, ponyId: string): Promise<boolean
   }
 }
 
-async function verifyPonyOwnershipCached(uid: string, ponyId: string): Promise<boolean> {
-  if (!uid || !ponyId || !VALID_ID_RE.test(ponyId)) return false;
-  const cacheKey = `${uid}:${ponyId}`;
-  const cached = verifiedOwnershipCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.owned;
-  }
-  const owned = await verifyPonyOwnership(uid, ponyId);
-  verifiedOwnershipCache.set(cacheKey, { owned, expiresAt: Date.now() + 5 * 60 * 1000 });
-  if (verifiedOwnershipCache.size > 500) {
-    const firstKey = verifiedOwnershipCache.keys().next().value;
-    if (firstKey) verifiedOwnershipCache.delete(firstKey);
-  }
-  return owned;
-}
-
-function markPonyOnline(ponyId: string): void {
-  if (!ponyId || !VALID_ID_RE.test(ponyId)) return;
-  const now = Date.now();
-  onlinePoniesById.set(ponyId, now);
-  if (onlinePoniesById.size > 1000) {
-    for (const [id, seenAt] of onlinePoniesById.entries()) {
-      if (now - seenAt > ONLINE_TTL_MS) {
-        onlinePoniesById.delete(id);
-      }
-    }
-  }
-}
-
-function getActiveOnlinePonyIds(): string[] {
-  const now = Date.now();
-  const online: string[] = [];
-  for (const [pid, lastSeen] of onlinePoniesById.entries()) {
-    if (now - lastSeen <= ONLINE_TTL_MS) {
-      online.push(pid);
-    } else {
-      onlinePoniesById.delete(pid);
-    }
-  }
-  return online;
-}
-
-function getOnlineConnectedPonyIds(uid: string): string[] {
-  const connected = connectedPoniesByUid.get(uid) || [];
-  if (connected.length === 0) return [];
-  const now = Date.now();
-  const online: string[] = [];
-  for (const pid of connected) {
-    const lastSeen = onlinePoniesById.get(pid);
-    if (typeof lastSeen === 'number') {
-      if (now - lastSeen <= ONLINE_TTL_MS) {
-        online.push(pid);
-      } else {
-        onlinePoniesById.delete(pid);
-      }
-    }
-  }
-  return online;
-}
-
 function isAllowedBookmarkletOrigin(origin: string | undefined, hostHeader: string | undefined): boolean {
   if (!origin) return false;
   try {
@@ -443,6 +393,109 @@ function isAllowedBookmarkletOrigin(origin: string | undefined, hostHeader: stri
   return false;
 }
 
+type SyncAccountStatus = 'active' | 'banned' | 'deleted';
+const accountStatusCache = new Map<string, { status: SyncAccountStatus; expiresAt: number }>();
+const adminCache = new Map<string, { isAdmin: boolean; expiresAt: number }>();
+
+function purgeUserSyncState(uid: string, banRefreshOnly = false) {
+  if (!uid) return;
+  accountStatusCache.delete(uid);
+  adminCache.delete(uid);
+  for (const [tok, entry] of syncedTokenCache.entries()) {
+    if (entry.uid === uid) {
+      syncedTokenCache.delete(tok);
+    }
+  }
+  if (!banRefreshOnly) {
+    pendingFriendsByUid.delete(uid);
+    pendingGiftsByUid.delete(uid);
+    dailyFreeGiftsByUid.delete(uid);
+    connectedPoniesByUid.delete(uid);
+    themeByUid.delete(uid);
+    savePersistentBookmarkletState();
+  }
+}
+
+async function getSyncAccountStatus(uid: string): Promise<SyncAccountStatus> {
+  if (!uid || uid === 'pt_guest' || !firebaseConfig.projectId) return 'active';
+  const cached = accountStatusCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.status;
+  }
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const keyParam = firebaseConfig.apiKey ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(dbId)}/documents/users/${encodeURIComponent(uid)}${keyParam}`;
+  try {
+    const res = await fetch(url);
+    if (res.status === 404) {
+      purgeUserSyncState(uid, false);
+      accountStatusCache.set(uid, { status: 'deleted', expiresAt: Date.now() + 60 * 1000 });
+      return 'deleted';
+    }
+    if (!res.ok) return 'active';
+    const data = (await res.json()) as { fields?: { banned?: { booleanValue?: boolean } } };
+    const status: SyncAccountStatus = data?.fields?.banned?.booleanValue === true ? 'banned' : 'active';
+    accountStatusCache.set(uid, { status, expiresAt: Date.now() + 60 * 1000 });
+    return status;
+  } catch {
+    return 'active';
+  }
+}
+
+async function isUserBannedCached(uid: string): Promise<boolean> {
+  return (await getSyncAccountStatus(uid)) === 'banned';
+}
+
+async function isUserAdminCached(uid: string): Promise<boolean> {
+  if (!uid || !firebaseConfig.projectId) return false;
+  const cached = adminCache.get(uid);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.isAdmin;
+  }
+  const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
+  const keyParam = firebaseConfig.apiKey ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(dbId)}/documents/admins/${encodeURIComponent(uid)}${keyParam}`;
+  try {
+    const res = await fetch(url);
+    const isAdmin = res.ok;
+    adminCache.set(uid, { isAdmin, expiresAt: Date.now() + 2 * 60 * 1000 });
+    return isAdmin;
+  } catch {
+    return false;
+  }
+}
+
+function extractSyncToken(req: Request): string {
+  // 1. Header: X-Sync-Token
+  const customHeader = req.headers['x-sync-token'];
+  if (typeof customHeader === 'string' && customHeader.trim()) {
+    return customHeader.trim();
+  }
+  // 2. Header: Authorization (Bearer <token>)
+  const authHeader = req.headers.authorization;
+  if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+    const candidate = authHeader.slice(7).trim();
+    if (candidate.includes('.') && candidate.split('.').length === 2) {
+      return candidate;
+    }
+  }
+  // 3. Request body (POST JSON or parsed object)
+  let body = req.body;
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body);
+    } catch {}
+  }
+  if (body && typeof body === 'object' && typeof (body as any).token === 'string' && (body as any).token.trim()) {
+    return (body as any).token.trim();
+  }
+  // 4. Query string fallback (legacy callers and <img> beacon fallbacks)
+  if (typeof req.query.token === 'string' && req.query.token.trim()) {
+    return req.query.token.trim();
+  }
+  return '';
+}
+
 function applyBookmarkletCors(req: Request, res: Response, next: NextFunction) {
   const origin = req.headers.origin;
   const host = req.headers['x-forwarded-host']?.toString() || req.headers.host;
@@ -450,7 +503,7 @@ function applyBookmarkletCors(req: Request, res: Response, next: NextFunction) {
     res.setHeader('Access-Control-Allow-Origin', origin!);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Sync-Token, Authorization');
   }
   if (req.method === 'OPTIONS') {
     res.status(204).end();
@@ -672,39 +725,65 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '512kb' }));
   app.use(express.text({ type: 'text/plain', limit: '64kb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
   });
 
-  // Public registered ponies directory (+ optional token-scoped connected IDs, online IDs & theme) for bookmarklet lookup
-  app.options('/api/registered-ponies', applyBookmarkletCors);
-  app.get('/api/registered-ponies', applyBookmarkletCors, async (req, res) => {
+  // Public registered ponies directory (+ optional token-scoped connected IDs & theme) for bookmarklet lookup
+  const handleRegisteredPonies = async (req: Request, res: Response) => {
     if (Date.now() - lastFirestoreFetchAt > 10_000 || cachedRegisteredPonies.length === 0) {
       await fetchPoniesFromFirestoreRest();
     }
-    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const token = extractSyncToken(req);
     const verified = token ? verifySyncToken(token) : null;
-    if (verified && verified.ponyId && req.query.ptLoggedIn === '1') {
-      markPonyOnline(verified.ponyId);
+    let effectiveUid = '';
+    let effectivePonyId = '';
+
+    if (verified) {
+      const acctStatus = await getSyncAccountStatus(verified.uid);
+      if (acctStatus === 'active') {
+        effectiveUid = verified.uid;
+        effectivePonyId = verified.ponyId || `user_${verified.uid}`;
+      }
+    } else {
+      // Check if site administrator or owner called with Firebase ID token
+      const authHeader = req.headers.authorization || '';
+      const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (idToken) {
+        const callerUid = await verifyFirebaseIdToken(idToken);
+        if (callerUid && !(await isUserBannedCached(callerUid))) {
+          const isAdmin = await isUserAdminCached(callerUid);
+          const targetUid =
+            isAdmin && typeof req.query.targetUid === 'string' && VALID_ID_RE.test(req.query.targetUid)
+              ? req.query.targetUid
+              : callerUid;
+          effectiveUid = targetUid;
+          effectivePonyId = `user_${targetUid}`;
+        }
+      }
     }
-    const allOnlinePonyIds = getActiveOnlinePonyIds();
+
     res.json({
       ponies: cachedRegisteredPonies,
       todayStr: getTodayUtcDateStr(),
-      onlinePonyIds: allOnlinePonyIds,
-      ...(verified
+      ...(effectiveUid
         ? {
-            connectedPonyIds: connectedPoniesByUid.get(verified.uid) || [],
-            theme: themeByUid.get(verified.uid) || null,
-            dailyFreeGifts: getScopedDailyGiftsForPony(
-              verified.uid,
-              verified.ponyId || `user_${verified.uid}`
-            ),
+            connectedPonyIds: connectedPoniesByUid.get(effectiveUid) || [],
+            theme: themeByUid.get(effectiveUid) || null,
+            dailyFreeGifts: getScopedDailyGiftsForPony(effectiveUid, effectivePonyId),
           }
         : {}),
     });
-  });
+  };
+
+  app.options('/api/registered-ponies', applyBookmarkletCors);
+  app.get('/api/registered-ponies', applyBookmarkletCors, handleRegisteredPonies);
+  app.post('/api/registered-ponies', applyBookmarkletCors, handleRegisteredPonies);
 
   // Authenticated client pushes updated pony list snapshot, connected pony IDs, and theme settings
   app.post('/api/sync-ponies', async (req, res) => {
@@ -715,6 +794,10 @@ async function startServer() {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
+    if (await isUserBannedCached(uid)) {
+      res.status(403).json({ error: 'Account banned' });
+      return;
+    }
 
     const bodyPonies = Array.isArray(req.body?.ponies) ? req.body.ponies : null;
     if (!bodyPonies) {
@@ -722,35 +805,15 @@ async function startServer() {
       return;
     }
 
-    const sanitized: RegisteredPonySummary[] = [];
-    for (const item of bodyPonies.slice(0, 1000)) {
-      if (!item || typeof item !== 'object') continue;
-      const id = typeof item.id === 'string' && VALID_ID_RE.test(item.id) ? item.id : '';
-      const name = typeof item.name === 'string' ? item.name.trim().slice(0, 128) : '';
-      if (!id || !name) continue;
-      const rawAvatar = typeof item.avatarIcon === 'string' ? item.avatarIcon : '💖';
-      sanitized.push({
-        id,
-        name,
-        species: typeof item.species === 'string' ? item.species.slice(0, 64) : '',
-        element: typeof item.element === 'string' ? item.element.slice(0, 64) : '',
-        avatarIcon: rawAvatar.startsWith('data:image') ? '💖' : rawAvatar.slice(0, 24),
-        ownerName: typeof item.ownerName === 'string' ? item.ownerName.slice(0, 128) : '',
-      });
+    if (Date.now() - lastFirestoreFetchAt > 10_000 || cachedRegisteredPonies.length === 0) {
+      await fetchPoniesFromFirestoreRest();
     }
-    cachedRegisteredPonies = sanitized;
-    lastFirestoreFetchAt = Date.now();
 
     if (Array.isArray(req.body?.connectedPonyIds)) {
       const connIds = (req.body.connectedPonyIds as unknown[])
         .filter((id): id is string => typeof id === 'string' && VALID_ID_RE.test(id))
         .slice(0, 500);
       connectedPoniesByUid.set(uid, connIds);
-    }
-
-    const sourcePonyId = typeof req.body?.sourcePonyId === 'string' ? req.body.sourcePonyId.trim() : '';
-    if (sourcePonyId && VALID_ID_RE.test(sourcePonyId) && (await verifyPonyOwnershipCached(uid, sourcePonyId))) {
-      markPonyOnline(sourcePonyId);
     }
 
     if (req.body?.theme && typeof req.body.theme === 'object') {
@@ -774,33 +837,7 @@ async function startServer() {
     }
 
     savePersistentBookmarkletState();
-    res.json({ ok: true, count: sanitized.length });
-  });
-
-  // Presence heartbeat from signed-in Pony Network users
-  app.post('/api/pony-friends/presence', async (req, res) => {
-    const authHeader = req.headers.authorization || '';
-    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-    const uid = await verifyFirebaseIdToken(idToken);
-    if (!uid) {
-      res.status(401).json({ error: 'Unauthorized' });
-      return;
-    }
-
-    const sourcePonyId = typeof req.body?.sourcePonyId === 'string' ? req.body.sourcePonyId.trim() : '';
-    if (!sourcePonyId || !VALID_ID_RE.test(sourcePonyId)) {
-      res.status(400).json({ error: 'Invalid sourcePonyId' });
-      return;
-    }
-
-    const isOwner = await verifyPonyOwnershipCached(uid, sourcePonyId);
-    if (!isOwner) {
-      res.status(403).json({ error: 'Forbidden' });
-      return;
-    }
-
-    markPonyOnline(sourcePonyId);
-    res.json({ ok: true });
+    res.json({ ok: true, count: cachedRegisteredPonies.length });
   });
 
   // Issue a scoped HMAC bookmarklet sync token for the signed-in user
@@ -810,6 +847,10 @@ async function startServer() {
     const uid = await verifyFirebaseIdToken(idToken);
     if (!uid) {
       res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (await isUserBannedCached(uid)) {
+      res.status(403).json({ error: 'Account banned' });
       return;
     }
 
@@ -831,9 +872,9 @@ async function startServer() {
     res.json({ token, sourcePonyId: verifiedPonyId });
   });
 
-  // Receive friend-add event from Pony Friends bookmarklet (POST JSON/text or GET image beacon)
+  // Receive friend-add event from Pony Friends bookmarklet (POST JSON/text or GET image beacon; supports pt_guest fallback when no token is provided)
   app.options('/api/add-friend', applyBookmarkletCors);
-  app.post('/api/add-friend', applyBookmarkletCors, (req, res) => {
+  app.post('/api/add-friend', applyBookmarkletCors, async (req, res) => {
     let body = req.body;
     if (typeof body === 'string') {
       try {
@@ -844,13 +885,29 @@ async function startServer() {
       }
     }
 
-    const token = typeof body?.token === 'string' ? body.token : '';
-    let verified = verifySyncToken(token);
-    if (!verified) {
-      verified = { uid: 'pt_guest', ponyId: 'pt_guest', exp: Date.now() + 86400000 };
+    const token = extractSyncToken(req);
+    let effectivePayload: TokenPayload;
+    if (token) {
+      const verified = verifySyncToken(token);
+      if (!verified) {
+        res.status(401).json({ error: 'Invalid sync token' });
+        return;
+      }
+      const acctStatus = await getSyncAccountStatus(verified.uid);
+      if (acctStatus === 'banned') {
+        res.status(403).json({ error: 'Account banned' });
+        return;
+      }
+      if (acctStatus === 'deleted') {
+        res.status(401).json({ error: 'Account deleted' });
+        return;
+      }
+      effectivePayload = verified;
+    } else {
+      effectivePayload = { uid: 'pt_guest', ponyId: '', exp: Date.now() + 60_000 };
     }
 
-    const queued = queueFriendEvent(verified, body?.username, body?.targetPonyId, body?.color);
+    const queued = queueFriendEvent(effectivePayload, body?.username, body?.targetPonyId, body?.color);
     if (!queued) {
       res.status(400).json({ error: 'Missing username' });
       return;
@@ -858,11 +915,16 @@ async function startServer() {
     res.json({ ok: true, queuedId: queued.id });
   });
 
-  app.get('/api/add-friend', applyBookmarkletCors, (req, res) => {
-    const token = typeof req.query.token === 'string' ? req.query.token : '';
-    const verified = verifySyncToken(token);
-    if (verified) {
-      queueFriendEvent(verified, req.query.username, req.query.targetPonyId, req.query.color);
+  app.get('/api/add-friend', applyBookmarkletCors, async (req, res) => {
+    const token = extractSyncToken(req);
+    if (token) {
+      const verified = verifySyncToken(token);
+      if (verified && (await getSyncAccountStatus(verified.uid)) === 'active') {
+        queueFriendEvent(verified, req.query.username, req.query.targetPonyId, req.query.color);
+      }
+    } else {
+      const guestPayload: TokenPayload = { uid: 'pt_guest', ponyId: '', exp: Date.now() + 60_000 };
+      queueFriendEvent(guestPayload, req.query.username, req.query.targetPonyId, req.query.color);
     }
     // Return 1x1 transparent GIF so Image beacon requests never fail
     const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -871,9 +933,9 @@ async function startServer() {
     res.status(200).send(gif);
   });
 
-  // Receive friend-remove event from Pony Friends bookmarklet (POST JSON/text or GET image beacon)
+  // Receive friend-remove event from Pony Friends bookmarklet (POST JSON/text or GET image beacon; requires valid syncToken)
   app.options('/api/remove-friend', applyBookmarkletCors);
-  app.post('/api/remove-friend', applyBookmarkletCors, (req, res) => {
+  app.post('/api/remove-friend', applyBookmarkletCors, async (req, res) => {
     let body = req.body;
     if (typeof body === 'string') {
       try {
@@ -884,10 +946,19 @@ async function startServer() {
       }
     }
 
-    const token = typeof body?.token === 'string' ? body.token : '';
-    const verified = verifySyncToken(token);
+    const token = extractSyncToken(req);
+    const verified = token ? verifySyncToken(token) : null;
     if (!verified) {
       res.status(401).json({ error: 'Invalid or missing sync token' });
+      return;
+    }
+    const acctStatus = await getSyncAccountStatus(verified.uid);
+    if (acctStatus === 'banned') {
+      res.status(403).json({ error: 'Account banned' });
+      return;
+    }
+    if (acctStatus === 'deleted') {
+      res.status(401).json({ error: 'Account deleted' });
       return;
     }
 
@@ -899,10 +970,10 @@ async function startServer() {
     res.json({ ok: true, queuedId: queued.id });
   });
 
-  app.get('/api/remove-friend', applyBookmarkletCors, (req, res) => {
-    const token = typeof req.query.token === 'string' ? req.query.token : '';
-    const verified = verifySyncToken(token);
-    if (verified) {
+  app.get('/api/remove-friend', applyBookmarkletCors, async (req, res) => {
+    const token = extractSyncToken(req);
+    const verified = token ? verifySyncToken(token) : null;
+    if (verified && (await getSyncAccountStatus(verified.uid)) === 'active') {
       queueRemoveFriendEvent(verified, req.query.username, req.query.targetPonyId);
     }
     const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
@@ -911,7 +982,7 @@ async function startServer() {
     res.status(200).send(gif);
   });
 
-  // Receive daily free gift event from Pony Friends bookmarklet (POST JSON or GET image beacon)
+  // Receive daily free gift event from Pony Friends bookmarklet (POST requires valid syncToken; GET falls back to pt_guest when no token is provided)
   app.options('/api/send-free-gift', applyBookmarkletCors);
   app.post('/api/send-free-gift', applyBookmarkletCors, async (req, res) => {
     let body = req.body;
@@ -924,10 +995,19 @@ async function startServer() {
       }
     }
 
-    const token = typeof body?.token === 'string' ? body.token : '';
-    const verified = verifySyncToken(token);
+    const token = extractSyncToken(req);
+    const verified = token ? verifySyncToken(token) : null;
     if (!verified) {
       res.status(401).json({ error: 'Invalid or missing sync token' });
+      return;
+    }
+    const acctStatus = await getSyncAccountStatus(verified.uid);
+    if (acctStatus === 'banned') {
+      res.status(403).json({ error: 'Account banned' });
+      return;
+    }
+    if (acctStatus === 'deleted') {
+      res.status(401).json({ error: 'Account deleted' });
       return;
     }
 
@@ -965,11 +1045,17 @@ async function startServer() {
   });
 
   app.get('/api/send-free-gift', applyBookmarkletCors, async (req, res) => {
-    const token = typeof req.query.token === 'string' ? req.query.token : '';
-    let verified = verifySyncToken(token);
-    if (!verified) {
-      verified = { uid: 'pt_guest', ponyId: 'pt_guest', exp: Date.now() + 86400000 };
+    const token = extractSyncToken(req);
+    let effectivePayload: TokenPayload | null = null;
+    if (token) {
+      const verified = verifySyncToken(token);
+      if (verified && (await getSyncAccountStatus(verified.uid)) === 'active') {
+        effectivePayload = verified;
+      }
+    } else {
+      effectivePayload = { uid: 'pt_guest', ponyId: '', exp: Date.now() + 60_000 };
     }
+
     let targetId = typeof req.query.targetPonyId === 'string' ? req.query.targetPonyId.trim() : '';
     if (!targetId && typeof req.query.username === 'string') {
       const found = cachedRegisteredPonies.find(
@@ -977,18 +1063,46 @@ async function startServer() {
       );
       if (found) targetId = found.id;
     }
-    if (verified && targetId) {
+    if (effectivePayload && targetId) {
       if (!cachedRegisteredPonies.some((p) => p.id === targetId)) {
         await fetchPoniesFromFirestoreRest();
       }
       if (cachedRegisteredPonies.some((p) => p.id === targetId)) {
-        attemptQueueFreeGift(verified, targetId, req.query.username);
+        attemptQueueFreeGift(effectivePayload, targetId, req.query.username);
       }
     }
     const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
     res.setHeader('Content-Type', 'image/gif');
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).send(gif);
+  });
+
+  // Immediately clear sync state/caches when a user deletes or bans an account
+  app.post('/api/pony-friends/purge-user', async (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const callerUid = await verifyFirebaseIdToken(idToken);
+    if (!callerUid) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+
+    const requestedTarget =
+      typeof req.body?.targetUid === 'string' && VALID_ID_RE.test(req.body.targetUid.trim())
+        ? req.body.targetUid.trim()
+        : callerUid;
+
+    if (requestedTarget !== callerUid) {
+      const callerIsAdmin = await isUserAdminCached(callerUid);
+      if (!callerIsAdmin) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+    }
+
+    const banRefreshOnly = Boolean(req.body?.banRefreshOnly);
+    purgeUserSyncState(requestedTarget, banRefreshOnly);
+    res.json({ ok: true });
   });
 
   // Fetch pending friend-add & free gift events for the authenticated user
@@ -1000,11 +1114,13 @@ async function startServer() {
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
+    if (await isUserBannedCached(uid)) {
+      res.status(403).json({ error: 'Account banned' });
+      return;
+    }
 
     const events = pendingFriendsByUid.get(uid) || [];
-    const userGifts = pendingGiftsByUid.get(uid) || [];
-    const guestGifts = pendingGiftsByUid.get('pt_guest') || [];
-    const giftEvents = [...userGifts, ...guestGifts];
+    const giftEvents = pendingGiftsByUid.get(uid) || [];
     res.json({ events, giftEvents });
   });
 
@@ -1015,6 +1131,10 @@ async function startServer() {
     const uid = await verifyFirebaseIdToken(idToken);
     if (!uid) {
       res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    if (await isUserBannedCached(uid)) {
+      res.status(403).json({ error: 'Account banned' });
       return;
     }
 
@@ -1044,13 +1164,6 @@ async function startServer() {
         pendingGiftsByUid.set(uid, remainingGifts);
       } else {
         pendingGiftsByUid.delete(uid);
-      }
-      const guestGifts = pendingGiftsByUid.get('pt_guest') || [];
-      const remainingGuest = guestGifts.filter((ev) => !giftIdSet.has(ev.id));
-      if (remainingGuest.length > 0) {
-        pendingGiftsByUid.set('pt_guest', remainingGuest);
-      } else {
-        pendingGiftsByUid.delete('pt_guest');
       }
     }
 

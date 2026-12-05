@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
-import { X, LogIn, UserPlus, CheckCircle2, KeyRound, Mail, ArrowLeft } from 'lucide-react';
+import { X, LogIn, UserPlus, CheckCircle2, KeyRound, Mail, ArrowLeft, AlertTriangle, Shield, ScrollText } from 'lucide-react';
+import { PrivacyPolicyModal } from './PrivacyPolicyModal';
+import { TermsOfServiceModal } from './TermsOfServiceModal';
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenPrivacyPolicy?: () => void;
+  onOpenTermsOfService?: () => void;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
-  const { signInWithGoogle, registerWithEmail, signInWithEmail, resetPassword } = useAuth();
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPrivacyPolicy, onOpenTermsOfService }) => {
+  const { signInWithGoogle, registerWithEmail, signInWithEmail, resetPassword, bannedNotice, clearBannedNotice } = useAuth();
   const { theme } = useSettings();
+  const [showInternalPrivacy, setShowInternalPrivacy] = useState(false);
+  const [showInternalTerms, setShowInternalTerms] = useState(false);
 
   const [mode, setMode] = useState<'signin' | 'register' | 'forgot_password'>('signin');
   const [email, setEmail] = useState('');
@@ -18,19 +24,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const [displayName, setDisplayName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
+  const displayedError = errorMsg || bannedNotice;
+
   const handleGoogleSignIn = async () => {
     setSuccessMsg(null);
+    setErrorMsg(null);
+    clearBannedNotice();
     setIsSubmitting(true);
     try {
       const signedIn = await signInWithGoogle();
       if (signedIn) {
         onClose();
       }
-    } catch {
-      window.location.reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to sign in with Google. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -39,6 +50,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSuccessMsg(null);
+    setErrorMsg(null);
+    clearBannedNotice();
     setIsSubmitting(true);
 
     try {
@@ -65,8 +78,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         await resetPassword(email.trim());
         setSuccessMsg(`A password reset link has been sent to ${email.trim()}. Please check your email inbox and spam folder.`);
       }
-    } catch {
-      window.location.reload();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Authentication failed. Please check your details and try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -161,6 +174,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+          {displayedError && (
+            <div className="p-3 rounded-xl bg-red-950/80 border border-red-500/40 text-red-200 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+              <span>{displayedError}</span>
+            </div>
+          )}
           {successMsg && (
             <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
@@ -318,11 +337,63 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                   </svg>
                   Google Account
                 </button>
+
+                {/* Terms of Service & Privacy Policy Links below Google Account sign-in */}
+                <div className="pt-3 flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenTermsOfService) {
+                        onOpenTermsOfService();
+                      } else {
+                        setShowInternalTerms(true);
+                      }
+                    }}
+                    className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity inline-flex items-center gap-1"
+                    style={{ color: theme.textColor }}
+                  >
+                    <ScrollText className="w-3 h-3 opacity-70" />
+                    <span>Terms of Service</span>
+                  </button>
+                  <span className="text-[11px] opacity-40" style={{ color: theme.textColor }}>·</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenPrivacyPolicy) {
+                        onOpenPrivacyPolicy();
+                      } else {
+                        setShowInternalPrivacy(true);
+                      }
+                    }}
+                    className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity inline-flex items-center gap-1"
+                    style={{ color: theme.textColor }}
+                  >
+                    <Shield className="w-3 h-3 opacity-70" />
+                    <span>Privacy Policy</span>
+                  </button>
+                </div>
               </>
             )}
           </div>
         </form>
       </div>
+
+      <TermsOfServiceModal
+        isOpen={showInternalTerms}
+        onClose={() => setShowInternalTerms(false)}
+        onOpenPrivacyPolicy={() => {
+          if (onOpenPrivacyPolicy) {
+            onOpenPrivacyPolicy();
+          } else {
+            setShowInternalPrivacy(true);
+          }
+        }}
+      />
+
+      <PrivacyPolicyModal
+        isOpen={showInternalPrivacy}
+        onClose={() => setShowInternalPrivacy(false)}
+      />
     </div>
   );
 };

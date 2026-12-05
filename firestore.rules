@@ -25,41 +25,177 @@ service cloud.firestore {
       return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    function isBanned() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('banned', false) == true;
+    }
+
+    function isNotBanned() {
+      return !isBanned();
+    }
+
     function isValidPonyCore(data) {
       return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
         data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128;
     }
 
-    match /users/{userId} {
-      allow read: if isOwner(userId) || isAdmin();
-      allow create: if isOwner(userId) && (!incoming().keys().hasAny(['role', 'isAdmin']) || (incoming().get('role', '') != 'admin' && incoming().get('isAdmin', false) == false));
-      allow update: if (isOwner(userId) && !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isAdmin'])) || isAdmin();
-      allow delete: if isAdmin();
+    function exchangeStoreEnabled() {
+      return exists(/databases/$(database)/documents/appSettings/global) &&
+        get(/databases/$(database)/documents/appSettings/global).data.get('allowExchangeStore', false) == true;
     }
 
-    match /users {
+    function isFreeStatusId(statusId) {
+      return isValidId(statusId) &&
+        exists(/databases/$(database)/documents/statuses/$(statusId)) &&
+        get(/databases/$(database)/documents/statuses/$(statusId)).data.get('price', 0) == 0;
+    }
+
+    function isValidPonyStatusCreate(data) {
+      return !exchangeStoreEnabled() ||
+        !data.keys().hasAny(['status']) ||
+        data.status == 'active' ||
+        isFreeStatusId(data.status);
+    }
+
+    function isValidPaidStatusPurchase(newData, oldData, statusId) {
+      return isValidId(statusId) &&
+        exists(/databases/$(database)/documents/statuses/$(statusId)) &&
+        get(/databases/$(database)/documents/statuses/$(statusId)).data.get('price', 0) > 0 &&
+        newData.get('totalLoveSpent', 0) is number &&
+        newData.get('currentLoveTotal', 0) is number &&
+        newData.get('currentLoveTotal', 0) >= 0 &&
+        newData.get('totalLoveSpent', 0) >= oldData.get('totalLoveSpent', 0) + get(/databases/$(database)/documents/statuses/$(statusId)).data.get('price', 0) &&
+        oldData.get('currentLoveTotal', 0) - newData.get('currentLoveTotal', 0) >= get(/databases/$(database)/documents/statuses/$(statusId)).data.get('price', 0) - 0.01;
+    }
+
+    function isValidPonyStatusAndBadgesUpdate(newData, oldData) {
+      return !exchangeStoreEnabled() || (
+        (
+          !newData.diff(oldData).affectedKeys().hasAny(['status']) ||
+          newData.get('status', '') == oldData.get('status', '') ||
+          newData.get('status', '') in oldData.get('purchasedBadges', []) ||
+          isFreeStatusId(newData.get('status', '')) ||
+          (
+            newData.get('status', '') in newData.get('purchasedBadges', []) &&
+            isValidPaidStatusPurchase(newData, oldData, newData.get('status', ''))
+          )
+        ) &&
+        (
+          !newData.diff(oldData).affectedKeys().hasAny(['purchasedBadges']) ||
+          (
+            newData.get('purchasedBadges', []) is list &&
+            newData.get('purchasedBadges', []).size() <= 100 &&
+            (
+              newData.get('purchasedBadges', []).removeAll(oldData.get('purchasedBadges', [])).size() == 0 ||
+              (
+                newData.get('purchasedBadges', []).removeAll(oldData.get('purchasedBadges', [])).size() == 1 &&
+                isFreeStatusId(newData.get('purchasedBadges', []).removeAll(oldData.get('purchasedBadges', []))[0])
+              ) ||
+              (
+                isValidId(newData.get('status', '')) &&
+                exists(/databases/$(database)/documents/statuses/$(newData.get('status', ''))) &&
+                newData.get('purchasedBadges', []).removeAll(oldData.get('purchasedBadges', [])).hasOnly([
+                  newData.get('status', ''),
+                  get(/databases/$(database)/documents/statuses/$(newData.get('status', ''))).data.get('badgeIcon', newData.get('status', ''))
+                ]) &&
+                (
+                  isFreeStatusId(newData.get('status', '')) ||
+                  newData.get('status', '') == oldData.get('status', '') ||
+                  isValidPaidStatusPurchase(newData, oldData, newData.get('status', ''))
+                )
+              )
+            )
+          )
+        )
+      );
+    }
+
+    function canUnlockBadgesOnCreate(data) {
+      return !data.keys().hasAny(['unlockedBadges']) ||
+        (
+          data.unlockedBadges is list &&
+          data.unlockedBadges.size() == 0
+        ) ||
+        (
+          data.unlockedBadges is list &&
+          data.unlockedBadges.size() <= 100 &&
+          isValidId(data.get('badgeProofPonyId', '')) &&
+          exists(/databases/$(database)/documents/ponies/$(data.badgeProofPonyId)) &&
+          get(/databases/$(database)/documents/ponies/$(data.badgeProofPonyId)).data.ownerId == request.auth.uid &&
+          (
+            !exchangeStoreEnabled() ||
+            get(/databases/$(database)/documents/ponies/$(data.badgeProofPonyId)).data.get('purchasedBadges', []).concat([get(/databases/$(database)/documents/ponies/$(data.badgeProofPonyId)).data.get('status', '')]).hasAll(data.unlockedBadges) ||
+            (
+              data.unlockedBadges.size() == 1 &&
+              isFreeStatusId(data.unlockedBadges[0])
+            )
+          )
+        );
+    }
+
+    function canUnlockBadgesOnUpdate(newData, oldData) {
+      return !newData.diff(oldData).affectedKeys().hasAny(['unlockedBadges']) ||
+        (
+          newData.get('unlockedBadges', []) is list &&
+          newData.get('unlockedBadges', []).size() <= 100 &&
+          (
+            newData.get('unlockedBadges', []).removeAll(oldData.get('unlockedBadges', [])).size() == 0 ||
+            (
+              isValidId(newData.get('badgeProofPonyId', '')) &&
+              exists(/databases/$(database)/documents/ponies/$(newData.badgeProofPonyId)) &&
+              get(/databases/$(database)/documents/ponies/$(newData.badgeProofPonyId)).data.ownerId == request.auth.uid &&
+              (
+                !exchangeStoreEnabled() ||
+                get(/databases/$(database)/documents/ponies/$(newData.badgeProofPonyId)).data.get('purchasedBadges', []).concat([get(/databases/$(database)/documents/ponies/$(newData.badgeProofPonyId)).data.get('status', '')]).hasAll(newData.get('unlockedBadges', []).removeAll(oldData.get('unlockedBadges', []))) ||
+                (
+                  newData.get('unlockedBadges', []).removeAll(oldData.get('unlockedBadges', [])).size() == 1 &&
+                  isFreeStatusId(newData.get('unlockedBadges', []).removeAll(oldData.get('unlockedBadges', []))[0])
+                )
+              )
+            )
+          )
+        );
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
+      allow create: if isNotBanned() && isOwner(userId) && isValidId(userId) &&
+        incoming().uid == userId &&
+        (!incoming().keys().hasAny(['role', 'isAdmin', 'banned', 'bannedAt']) || (incoming().get('role', '') != 'admin' && incoming().get('isAdmin', false) == false && incoming().get('banned', false) == false));
+      allow update: if isValidId(userId) && (
+        isAdmin() || (
+          isNotBanned() &&
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          !incoming().diff(existing()).affectedKeys().hasAny(['role', 'isAdmin', 'uid', 'banned', 'bannedAt'])
+        )
+      );
+      allow delete: if isValidId(userId) && (isAdmin() || (isNotBanned() && isOwner(userId)));
     }
 
     match /admins/{userId} {
-      allow read: if isSignedIn();
-      allow create, update, delete: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && (isAdmin() || (isNotBanned() && isOwner(userId)));
     }
 
     match /species/{id} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(id) && isAdmin();
     }
 
     match /elements/{id} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(id) && isAdmin();
     }
 
     match /locations/{id} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(id) && isAdmin();
     }
 
     match /ponies/{ponyId} {
@@ -67,94 +203,178 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(ponyId) && isValidPonyCore(incoming()) && incoming().id == ponyId && (
         isAdmin() ||
         (
+          isNotBanned() &&
           incoming().ownerId == request.auth.uid &&
           (!incoming().keys().hasAny(['isAdmin']) || incoming().isAdmin == false) &&
           (!incoming().keys().hasAny(['isOriginalAdmin']) || incoming().isOriginalAdmin == false) &&
           (!incoming().keys().hasAny(['payoutPercentage']) || incoming().payoutPercentage == 0) &&
-          (!incoming().keys().hasAny(['treatsReceived']) || incoming().treatsReceived == 0)
+          (!incoming().keys().hasAny(['treatsReceived']) || incoming().treatsReceived == 0) &&
+          (!incoming().keys().hasAny(['totalOverallLove']) || incoming().totalOverallLove == 0) &&
+          (!incoming().keys().hasAny(['currentLoveTotal']) || incoming().currentLoveTotal == 0) &&
+          (!incoming().keys().hasAny(['totalLoveSpent']) || incoming().totalLoveSpent == 0) &&
+          (!incoming().keys().hasAny(['totalLoveGiven']) || incoming().totalLoveGiven == 0) &&
+          (!incoming().keys().hasAny(['purchasedBadges']) || incoming().purchasedBadges.size() == 0) &&
+          (!incoming().keys().hasAny(['acceptedBadges']) || incoming().acceptedBadges.size() == 0) &&
+          (!incoming().keys().hasAny(['resonanceMultiplier']) || incoming().resonanceMultiplier <= 1) &&
+          isValidPonyStatusCreate(incoming())
         )
       );
-      allow update: if isSignedIn() && isValidPonyCore(incoming()) && (
+      allow update: if isSignedIn() && isValidId(ponyId) && isValidPonyCore(incoming()) && (
         isAdmin() ||
         (
-          isValidId(ponyId) && (
-            // Owner updating their own pony (profile, status, coordinates, spending, passive accrual <= 10)
+          isNotBanned() && (
             (
               existing().ownerId == request.auth.uid &&
               incoming().ownerId == existing().ownerId &&
-              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'ownerId']) &&
+              incoming().id == existing().id &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'ownerId', 'id']) &&
+              (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveSpent']) || (incoming().get('totalLoveSpent', 0) is number && incoming().get('totalLoveSpent', 0) >= existing().get('totalLoveSpent', 0))) &&
+              (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveGiven']) || (incoming().get('totalLoveGiven', 0) is number && incoming().get('totalLoveGiven', 0) >= existing().get('totalLoveGiven', 0))) &&
+              isValidPonyStatusAndBadgesUpdate(incoming(), existing()) &&
               (
                 !incoming().diff(existing()).affectedKeys().hasAny(['totalOverallLove', 'currentLoveTotal']) ||
                 (
-                  (incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0) <= 10) &&
-                  (incoming().get('totalOverallLove', 0) >= existing().get('totalOverallLove', 0)) &&
-                  (incoming().get('currentLoveTotal', 0) - existing().get('currentLoveTotal', 0) <= 10) &&
-                  (incoming().get('currentLoveTotal', 0) >= existing().get('currentLoveTotal', 0))
+                  incoming().get('currentLoveTotal', 0) is number &&
+                  incoming().get('totalOverallLove', 0) is number &&
+                  incoming().get('currentLoveTotal', 0) >= 0 &&
+                  incoming().get('currentLoveTotal', 0) <= existing().get('currentLoveTotal', 0) &&
+                  incoming().get('totalOverallLove', 0) <= existing().get('totalOverallLove', 0)
                 ) ||
-                (incoming().get('currentLoveTotal', 0) <= existing().get('currentLoveTotal', 0))
+                (
+                  incoming().get('totalOverallLove', 0) is number &&
+                  incoming().get('currentLoveTotal', 0) is number &&
+                  incoming().get('totalOverallLove', 0) >= existing().get('totalOverallLove', 0) &&
+                  incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0) <= 50000 &&
+                  incoming().get('currentLoveTotal', 0) >= existing().get('currentLoveTotal', 0) &&
+                  (incoming().get('currentLoveTotal', 0) - existing().get('currentLoveTotal', 0)) - (incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0)) <= 1 &&
+                  (incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0)) - (incoming().get('currentLoveTotal', 0) - existing().get('currentLoveTotal', 0)) <= 1
+                )
               )
             ) ||
-            // Another signed-in user sending a Love Gift / Daily Free Gift (strictly non-owner, <= 100 increase per gift)
             (
               request.auth.uid != existing().ownerId &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['totalOverallLove', 'currentLoveTotal', 'updatedAt']) &&
               incoming().totalOverallLove is number &&
               incoming().currentLoveTotal is number &&
-              incoming().totalOverallLove >= existing().get('totalOverallLove', 0) &&
-              incoming().totalOverallLove - existing().get('totalOverallLove', 0) <= 100 &&
-              incoming().currentLoveTotal >= existing().get('currentLoveTotal', 0) &&
-              incoming().currentLoveTotal - existing().get('currentLoveTotal', 0) <= 100
+              incoming().totalOverallLove > existing().get('totalOverallLove', 0) &&
+              incoming().currentLoveTotal > existing().get('currentLoveTotal', 0) &&
+              (incoming().currentLoveTotal - existing().get('currentLoveTotal', 0)) - (incoming().totalOverallLove - existing().get('totalOverallLove', 0)) <= 1 &&
+              (incoming().totalOverallLove - existing().get('totalOverallLove', 0)) - (incoming().currentLoveTotal - existing().get('currentLoveTotal', 0)) <= 1 &&
+              (
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly(['totalOverallLove', 'currentLoveTotal', 'updatedAt']) &&
+                  incoming().totalOverallLove - existing().get('totalOverallLove', 0) <= 100
+                ) ||
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly(['totalOverallLove', 'currentLoveTotal', 'lastGiftSenderId', 'updatedAt']) &&
+                  isValidId(incoming().lastGiftSenderId) &&
+                  incoming().totalOverallLove - existing().get('totalOverallLove', 0) <= 100000 &&
+                  exists(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)) &&
+                  existsAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)) &&
+                  get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.ownerId == request.auth.uid &&
+                  getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('currentLoveTotal', 0) >= 0 &&
+                  get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('currentLoveTotal', 0) - getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('currentLoveTotal', 0) >= (incoming().totalOverallLove - existing().get('totalOverallLove', 0)) &&
+                  getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('totalOverallLove', 0) <= get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('totalOverallLove', 0)
+                )
+              )
             )
           )
         )
       );
-      allow delete: if isAdmin();
+      allow delete: if isSignedIn() && isValidId(ponyId) && (isAdmin() || (isNotBanned() && resource.data.ownerId == request.auth.uid));
     }
 
     match /connections/{connId} {
       allow read: if true;
-      allow create, update: if isSignedIn() && isValidId(connId) && incoming().id == connId &&
-        incoming().source is string && incoming().target is string && (
+      allow create: if isSignedIn() && isValidId(connId) && incoming().id == connId &&
+        isValidId(incoming().source) && isValidId(incoming().target) && (
         isAdmin() ||
-        get(/databases/$(database)/documents/ponies/$(incoming().source)).data.ownerId == request.auth.uid ||
-        get(/databases/$(database)/documents/ponies/$(incoming().target)).data.ownerId == request.auth.uid
+        (
+          isNotBanned() && (
+            (exists(/databases/$(database)/documents/ponies/$(incoming().source)) && get(/databases/$(database)/documents/ponies/$(incoming().source)).data.ownerId == request.auth.uid) ||
+            (exists(/databases/$(database)/documents/ponies/$(incoming().target)) && get(/databases/$(database)/documents/ponies/$(incoming().target)).data.ownerId == request.auth.uid)
+          )
+        )
+      );
+      allow update: if isSignedIn() && isValidId(connId) && incoming().id == connId &&
+        isValidId(incoming().source) && isValidId(incoming().target) && (
+        isAdmin() ||
+        (
+          isNotBanned() &&
+          incoming().source == existing().source &&
+          incoming().target == existing().target &&
+          (
+            (exists(/databases/$(database)/documents/ponies/$(existing().source)) && get(/databases/$(database)/documents/ponies/$(existing().source)).data.ownerId == request.auth.uid) ||
+            (exists(/databases/$(database)/documents/ponies/$(existing().target)) && get(/databases/$(database)/documents/ponies/$(existing().target)).data.ownerId == request.auth.uid)
+          )
+        )
       );
       allow delete: if isSignedIn() && isValidId(connId) && (
         isAdmin() ||
-        get(/databases/$(database)/documents/ponies/$(existing().source)).data.ownerId == request.auth.uid ||
-        get(/databases/$(database)/documents/ponies/$(existing().target)).data.ownerId == request.auth.uid
+        (
+          isNotBanned() && (
+            (exists(/databases/$(database)/documents/ponies/$(existing().source)) && get(/databases/$(database)/documents/ponies/$(existing().source)).data.ownerId == request.auth.uid) ||
+            (exists(/databases/$(database)/documents/ponies/$(existing().target)) && get(/databases/$(database)/documents/ponies/$(existing().target)).data.ownerId == request.auth.uid)
+          )
+        )
       );
     }
 
     match /statuses/{statusId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(statusId) && isAdmin();
     }
 
     match /badgePages/{statusId} {
-      allow read: if isSignedIn();
-      allow write: if isAdmin();
+      allow get: if isValidId(statusId) && (
+        isAdmin() ||
+        (
+          isSignedIn() &&
+          isNotBanned() &&
+          exists(/databases/$(database)/documents/userSettings/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/userSettings/$(request.auth.uid)).data.get('unlockedBadges', []).hasAny([statusId])
+        )
+      );
+      allow list: if isAdmin();
+      allow write: if isValidId(statusId) && isAdmin();
     }
 
     match /storeBorders/{borderId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(borderId) && isAdmin();
     }
 
     match /networkState/{stateId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(stateId) && isAdmin();
     }
 
     match /userSettings/{userId} {
-      allow read: if isOwner(userId) || isAdmin();
-      allow create, update: if isOwner(userId) || isAdmin();
-      allow delete: if isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && (
+        isAdmin() ||
+        (
+          isNotBanned() &&
+          isOwner(userId) &&
+          (!incoming().keys().hasAny(['uid']) || incoming().uid == userId) &&
+          canUnlockBadgesOnCreate(incoming())
+        )
+      );
+      allow update: if isValidId(userId) && (
+        isAdmin() ||
+        (
+          isNotBanned() &&
+          isOwner(userId) &&
+          (!incoming().keys().hasAny(['uid']) || incoming().uid == userId) &&
+          canUnlockBadgesOnUpdate(incoming(), existing())
+        )
+      );
+      allow delete: if isValidId(userId) && (isAdmin() || (isNotBanned() && isOwner(userId)));
     }
 
     match /appSettings/{settingId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow write: if isValidId(settingId) && isAdmin();
     }
 
     match /{document=**} {

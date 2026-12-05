@@ -4,7 +4,7 @@ import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { UserProfile, UserRole } from '../types/auth';
 import { PonyNode } from '../types/pony';
-import { X, Lock, Unlock, RefreshCw, Edit3, RotateCcw, Eye, Upload, Trash2 } from 'lucide-react';
+import { X, Lock, Unlock, RefreshCw, Edit3, RotateCcw, Eye, Upload, Trash2, Ban, ShieldCheck } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { PonyAvatar } from './PonyAvatar';
 import { resizeImageToMax } from '../utils/imageUtils';
@@ -36,12 +36,19 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
   isSimulatingNonAdmin: _isSimulatingNonAdmin,
   onToggleSimulateNonAdmin,
 }) => {
-  const { user, isAdmin, setUserRole } = useAuth();
+  const { user, isAdmin, setUserRole, adminBanUser, adminDeleteUser } = useAuth();
   const { theme, adminSettings, updateAdminSettings } = useSettings();
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(false);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [confirmingAction, setConfirmingAction] = useState<'reset' | 'edit' | 'network_reset' | null>(null);
+  const [confirmUserAction, setConfirmUserAction] = useState<{
+    uid: string;
+    ponyName: string;
+    email: string;
+    type: 'ban' | 'unban' | 'delete';
+  } | null>(null);
+  const [isProcessingUserAction, setIsProcessingUserAction] = useState(false);
   const [editLoveValue, setEditLoveValue] = useState<string>('');
   const [websiteBgInput, setWebsiteBgInput] = useState<string>(adminSettings.websiteBgImage || '');
   const lastFetchedUsersAtRef = useRef<number>(0);
@@ -85,8 +92,36 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
       await setUserRole(targetUid, newRole);
       setActionMsg(`Updated user role to ${newRole.toUpperCase()}`);
       await loadUsers(true);
-    } catch {
-      window.location.reload();
+    } catch (err: any) {
+      setActionMsg(err?.message || 'Failed to update user role.');
+    }
+  };
+
+  const handleConfirmUserAction = async () => {
+    if (!confirmUserAction || isProcessingUserAction) return;
+    setActionMsg(null);
+    setIsProcessingUserAction(true);
+    try {
+      if (confirmUserAction.type === 'ban') {
+        await adminBanUser(confirmUserAction.uid, true);
+        setActionMsg(`Banned account for ${confirmUserAction.ponyName}${confirmUserAction.email ? ` (${confirmUserAction.email})` : ''}.`);
+        await loadUsers(true);
+      } else if (confirmUserAction.type === 'unban') {
+        await adminBanUser(confirmUserAction.uid, false);
+        setActionMsg(`Unbanned account for ${confirmUserAction.ponyName}${confirmUserAction.email ? ` (${confirmUserAction.email})` : ''}.`);
+        await loadUsers(true);
+      } else if (confirmUserAction.type === 'delete') {
+        const deletedPonyCount = await adminDeleteUser(confirmUserAction.uid);
+        setUsersList((prev) => prev.filter((u) => u.uid !== confirmUserAction.uid));
+        setActionMsg(
+          `Deleted account, email/profile data, settings, and ${deletedPonyCount} ${deletedPonyCount === 1 ? 'pony profile' : 'pony profiles'} for ${confirmUserAction.ponyName}.`
+        );
+      }
+      setConfirmUserAction(null);
+    } catch (err: any) {
+      setActionMsg(err?.message || 'Failed to complete user account action.');
+    } finally {
+      setIsProcessingUserAction(false);
     }
   };
 
@@ -667,41 +702,147 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
             {loading ? (
               <div className="py-6 text-center opacity-60 italic" style={{ color: theme.textColor }}>Syncing records...</div>
             ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
                 {usersList.map((usr) => {
-                  const userPony = ponies.find(p => p.ownerId === usr.uid);
-                  const ponyName = userPony ? userPony.name : 'Unregistered Pony';
+                  const userPonies = ponies.filter(p => p.ownerId === usr.uid);
+                  const userPony = userPonies.find(p => p.isMainPony) || userPonies[0];
+                  const ponyName = userPony ? userPony.name : (usr.displayName || 'Unregistered Pony');
+                  const isSelf = usr.uid === user?.uid;
+                  const isProtectedOriginal = userPonies.some(p => p.isOriginalAdmin);
 
                   return (
                     <div
                       key={usr.uid}
-                      className="flex items-center justify-between gap-3 p-3 rounded-xl border"
+                      className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border"
                       style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
                         <PonyAvatar pony={userPony || { avatarIcon: usr.photoURL || '🦄' } as any} theme={theme} size="sm" />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <strong className="text-xs font-bold" style={{ color: theme.textColor }}>{ponyName}</strong>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <strong className="text-xs font-bold truncate" style={{ color: theme.textColor }}>{ponyName}</strong>
+                            {userPonies.length > 1 && (
+                              <span className="px-1.5 py-0.5 text-[9px] rounded bg-slate-800/70 text-slate-300 font-semibold">
+                                {userPonies.length} ponies
+                              </span>
+                            )}
                             {usr.role === 'admin' && (
                               <span className="px-1.5 py-0.5 text-[9px] bg-amber-950 text-amber-400 font-bold border border-amber-500/40 rounded">ADMIN</span>
                             )}
+                            {usr.banned && (
+                              <span className="px-1.5 py-0.5 text-[9px] bg-red-950 text-red-400 font-bold border border-red-500/40 rounded">BANNED</span>
+                            )}
                           </div>
+                          {usr.email && (
+                            <div className="text-[10px] opacity-65 truncate" style={{ color: theme.textColor }}>
+                              {usr.email}
+                            </div>
+                          )}
                         </div>
                       </div>
-                      <button
-                        onClick={() => handleRoleChange(usr.uid, usr.role === 'admin' ? 'user' : 'admin')}
-                        disabled={usr.uid === user?.uid}
-                        className={`px-2.5 py-1 rounded text-[10px] font-bold transition-colors border cursor-pointer ${
-                          usr.role === 'admin' ? '' : 'bg-amber-900/40 text-amber-300 border-amber-500/30'
-                        }`}
-                        style={usr.role === 'admin' ? { backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor } : undefined}
-                      >
-                        {usr.role === 'admin' ? 'Revoke' : 'Promote'}
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => handleRoleChange(usr.uid, usr.role === 'admin' ? 'user' : 'admin')}
+                          disabled={isSelf || Boolean(usr.banned)}
+                          className={`px-2.5 py-1 rounded text-[10px] font-bold transition-colors border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                            usr.role === 'admin' ? '' : 'bg-amber-900/40 text-amber-300 border-amber-500/30'
+                          }`}
+                          style={usr.role === 'admin' ? { backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor } : undefined}
+                        >
+                          {usr.role === 'admin' ? 'Revoke' : 'Promote'}
+                        </button>
+                        <button
+                          onClick={() =>
+                            setConfirmUserAction({
+                              uid: usr.uid,
+                              ponyName,
+                              email: usr.email || '',
+                              type: usr.banned ? 'unban' : 'ban',
+                            })
+                          }
+                          disabled={isSelf || isProtectedOriginal}
+                          title={isSelf ? 'Cannot ban your own account' : isProtectedOriginal ? 'Protected original admin' : usr.banned ? 'Unban user account' : 'Ban user account'}
+                          className={`px-2.5 py-1 rounded text-[10px] font-bold transition-colors border flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                            usr.banned
+                              ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40 hover:bg-emerald-900/60'
+                              : 'bg-orange-950/60 text-orange-300 border-orange-500/40 hover:bg-orange-900/60'
+                          }`}
+                        >
+                          {usr.banned ? <ShieldCheck className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
+                          {usr.banned ? 'Unban' : 'Ban'}
+                        </button>
+                        <button
+                          onClick={() =>
+                            setConfirmUserAction({
+                              uid: usr.uid,
+                              ponyName,
+                              email: usr.email || '',
+                              type: 'delete',
+                            })
+                          }
+                          disabled={isSelf || isProtectedOriginal}
+                          title={isSelf ? 'Use Settings to delete your own account' : isProtectedOriginal ? 'Protected original admin' : 'Delete user account and all data'}
+                          className="px-2.5 py-1 rounded text-[10px] font-bold transition-colors border bg-red-950/70 text-red-300 border-red-700/50 hover:bg-red-900/70 flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Delete
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {confirmUserAction && (
+              <div
+                className="mt-3 p-3.5 rounded-xl border border-red-500/40 bg-red-950/30 space-y-2.5"
+              >
+                <div className="font-bold text-xs text-red-300">
+                  {confirmUserAction.type === 'ban'
+                    ? `Ban ${confirmUserAction.ponyName}?`
+                    : confirmUserAction.type === 'unban'
+                      ? `Unban ${confirmUserAction.ponyName}?`
+                      : `Permanently Delete ${confirmUserAction.ponyName}'s Account?`}
+                </div>
+                <p className="text-[11px] opacity-85" style={{ color: theme.textColor }}>
+                  {confirmUserAction.type === 'ban'
+                    ? `This will immediately sign out ${confirmUserAction.ponyName}${confirmUserAction.email ? ` (${confirmUserAction.email})` : ''}, revoke any admin privileges, and block them from signing in or writing to Firebase until unbanned.`
+                    : confirmUserAction.type === 'unban'
+                      ? `This will restore sign-in and normal Firebase access for ${confirmUserAction.ponyName}${confirmUserAction.email ? ` (${confirmUserAction.email})` : ''}.`
+                      : `This will permanently delete all of ${confirmUserAction.ponyName}'s pony profile(s), network connections, user settings, and Firebase profile/email record${confirmUserAction.email ? ` (${confirmUserAction.email})` : ''}. This cannot be undone.`}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isProcessingUserAction}
+                    onClick={() => setConfirmUserAction(null)}
+                    className="px-3 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer hover:opacity-80 disabled:opacity-50"
+                    style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isProcessingUserAction}
+                    onClick={() => void handleConfirmUserAction()}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold text-white cursor-pointer disabled:opacity-50 ${
+                      confirmUserAction.type === 'unban'
+                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                        : confirmUserAction.type === 'ban'
+                          ? 'bg-orange-600 hover:bg-orange-500'
+                          : 'bg-red-600 hover:bg-red-500'
+                    }`}
+                  >
+                    {isProcessingUserAction
+                      ? 'Processing...'
+                      : confirmUserAction.type === 'ban'
+                        ? 'Confirm Ban'
+                        : confirmUserAction.type === 'unban'
+                          ? 'Confirm Unban'
+                          : 'Delete Account & Data'}
+                  </button>
+                </div>
               </div>
             )}
           </div>

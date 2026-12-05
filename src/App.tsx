@@ -35,6 +35,8 @@ import { AdminConfirmModal, AdminActionType } from './components/AdminConfirmMod
 
 import { StatusStoreModal } from './components/StatusStoreModal';
 import { DownloadsModal } from './components/DownloadsModal';
+import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
+import { TermsOfServiceModal } from './components/TermsOfServiceModal';
 const BulkEditorModal = lazy(() => import('./components/BulkEditorModal').then(m => ({ default: m.BulkEditorModal })));
 const StatusManagerModal = lazy(() => import('./components/StatusManagerModal').then(m => ({ default: m.StatusManagerModal })));
 const RankingsModal = lazy(() => import('./components/RankingsModal').then(m => ({ default: m.RankingsModal })));
@@ -44,7 +46,7 @@ import { OnboardingSplashModal } from './components/OnboardingSplashModal';
 import { useAuth } from './context/AuthContext';
 import { useSettings } from './context/SettingsContext';
 import { doc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { stripUndefined, sanitizeFirestoreId } from './utils/firestoreHelpers';
 import { Sparkles, Sliders, Plus, Eye, PieChart, ShieldCheck, Search, X, Upload } from 'lucide-react';
 
@@ -76,6 +78,9 @@ export default function App() {
     markOnboardingCompleted,
     dailyFreeGifts,
     recordDailyFreeGift,
+    unlockedBadges,
+    userSettingsLoaded,
+    unlockStoreItems,
   } = useSettings();
   const [todayStr, setTodayStr] = useState<string>(() => new Date().toISOString().split('T')[0]);
 
@@ -199,6 +204,8 @@ export default function App() {
   const [isThemeSettingsOpen, setIsThemeSettingsOpen] = useState(false);
   const [isRankingsModalOpen, setIsRankingsModalOpen] = useState(false);
   const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
+  const [isPrivacyPolicyOpen, setIsPrivacyPolicyOpen] = useState(false);
+  const [isTermsOfServiceOpen, setIsTermsOfServiceOpen] = useState(false);
 
   const storeModalPony = useMemo(() => {
     if (!storeModalPonyId) return null;
@@ -252,7 +259,7 @@ export default function App() {
     onConfirm: () => {},
   });
 
-  const { user, loading: authLoading, isAdmin: authIsAdmin } = useAuth();
+  const { user, loading: authLoading, isAdmin: authIsAdmin, bannedNotice, clearBannedNotice } = useAuth();
   const [isSimulatingNonAdmin, setIsSimulatingNonAdmin] = useState(false);
   const isAdmin = authIsAdmin && !isSimulatingNonAdmin;
 
@@ -280,6 +287,9 @@ export default function App() {
   const isFirestoreStatusesReadyRef = useRef(false);
   isFirestoreStatusesReadyRef.current = isFirestoreStatusesReady;
   const rawFirestorePoniesMapRef = useRef<Map<string, PonyNode>>(new Map());
+  const serverConfirmedPoniesMapRef = useRef<Map<string, PonyNode>>(new Map());
+  const [serverPoniesSyncTick, setServerPoniesSyncTick] = useState(0);
+  const badgeUnlockSyncInFlightRef = useRef(false);
   const lastPersistedAccrualRef = useRef<Map<string, { totalOverallLove: number; currentLoveTotal: number; lastAccruedAt: string }>>(new Map());
   const lastPeriodicPersistAtRef = useRef<number>(0);
 
@@ -600,7 +610,7 @@ export default function App() {
     };
   }, [runTimeBasedAccrual]);
 
-  const flushPonyToFirestore = useCallback((ponyId: string) => {
+  const flushPonyToFirestore = useCallback(async (ponyId: string) => {
     const payload = pendingPonyPayloadsRef.current.get(ponyId);
     pendingPonyPayloadsRef.current.delete(ponyId);
     const existingTimer = pendingPonyTimersRef.current.get(ponyId);
@@ -608,7 +618,7 @@ export default function App() {
       clearTimeout(existingTimer);
       pendingPonyTimersRef.current.delete(ponyId);
     }
-    if (!payload || !user || !db) return;
+    if (!payload || !user || !db || auth.currentUser?.uid !== user.uid) return;
 
     const nowIso = new Date().toISOString();
     const isOwnerOrAdmin = authIsAdmin || payload.ownerId === user.uid;
@@ -627,6 +637,32 @@ export default function App() {
       const hash = JSON.stringify(coreData);
       if (lastSyncedPonyHashRef.current.get(ponyId) === hash) return;
       lastSyncedPonyHashRef.current.set(ponyId, hash);
+
+      if (!authIsAdmin && payload.ownerId === user.uid) {
+        const rawDoc = rawFirestorePoniesMapRef.current.get(ponyId);
+        if (rawDoc && (payload.totalLoveSpent ?? 0) > (rawDoc.totalLoveSpent ?? 0)) {
+          const rawCurr = rawDoc.currentLoveTotal ?? 0;
+          const rawOverall = rawDoc.totalOverallLove ?? 0;
+          const costDelta = (payload.totalLoveSpent ?? 0) - (rawDoc.totalLoveSpent ?? 0);
+          const neededPreSpendCurrent = (payload.currentLoveTotal ?? 0) + costDelta;
+          if (rawCurr + 0.001 < neededPreSpendCurrent) {
+            const accrualDelta = Math.max(
+              neededPreSpendCurrent - rawCurr,
+              (payload.totalOverallLove ?? rawOverall) - rawOverall
+            );
+            const accruedStepPayload = stripUndefined({
+              totalOverallLove: rawOverall + accrualDelta,
+              currentLoveTotal: rawCurr + accrualDelta,
+              lastAccruedDate: payload.lastAccruedDate || todayStr,
+              lastAccruedAt: nowIso,
+              updatedAt: nowIso,
+            });
+            await setDoc(doc(db, 'ponies', payload.id), accruedStepPayload, { merge: true });
+            rawFirestorePoniesMapRef.current.set(payload.id, { ...rawDoc, ...accruedStepPayload } as PonyNode);
+          }
+        }
+      }
+
       if (isOwnerOrAdmin && payload.lastAccruedAt) {
         lastPersistedAccrualRef.current.set(ponyId, {
           totalOverallLove: payload.totalOverallLove ?? 0,
@@ -634,21 +670,24 @@ export default function App() {
           lastAccruedAt: payload.lastAccruedAt,
         });
       }
-      setDoc(
-        doc(db, 'ponies', payload.id),
-        { ...coreData, updatedAt: nowIso },
-        { merge: true }
-      ).catch((err) => {
-        console.warn('Firestore pony sync error:', err);
-      });
-    } catch {}
+      const finalWritePayload = { ...coreData, updatedAt: nowIso };
+      await setDoc(doc(db, 'ponies', payload.id), finalWritePayload, { merge: true });
+      const prevRaw = rawFirestorePoniesMapRef.current.get(payload.id);
+      const mergedConfirmed = { ...(prevRaw || {}), ...finalWritePayload } as PonyNode;
+      rawFirestorePoniesMapRef.current.set(payload.id, mergedConfirmed);
+      serverConfirmedPoniesMapRef.current.set(payload.id, mergedConfirmed);
+      setServerPoniesSyncTick((t) => t + 1);
+    } catch (err) {
+      lastSyncedPonyHashRef.current.delete(ponyId);
+      console.warn('Firestore pony sync error:', err);
+    }
   }, [user, authIsAdmin, todayStr]);
 
   const queuePonySync = useCallback((ponyToSync: PonyNode, immediate = false) => {
     if (!user || !db) return;
     pendingPonyPayloadsRef.current.set(ponyToSync.id, ponyToSync);
     if (immediate) {
-      flushPonyToFirestore(ponyToSync.id);
+      void flushPonyToFirestore(ponyToSync.id);
       return;
     }
     const prevTimer = pendingPonyTimersRef.current.get(ponyToSync.id);
@@ -680,6 +719,7 @@ export default function App() {
       pendingPonyTimersRef.current.clear();
       pendingPonyPayloadsRef.current.clear();
       lastSyncedPonyHashRef.current.clear();
+      serverConfirmedPoniesMapRef.current.clear();
       lastAutoConnectSigRef.current = '';
       setIsSimulatingNonAdmin(false);
       setSelectedPonyId(null);
@@ -758,19 +798,30 @@ export default function App() {
             batch.commit().catch(() => {});
           } else if (!snap.metadata.fromCache) {
             rawFirestorePoniesMapRef.current.clear();
+            serverConfirmedPoniesMapRef.current.clear();
+            setServerPoniesSyncTick((t) => t + 1);
             setPonies([]);
           }
           return;
         }
         didMigrateLocalPoniesRef.current = true;
         const nextRawMap = new Map<string, PonyNode>();
+        const nextConfirmedMap = new Map<string, PonyNode>();
         const loadedRaw = snap.docs.map((d) => {
           const raw = { id: d.id, ...d.data() } as PonyNode;
           nextRawMap.set(raw.id, raw);
+          if (!d.metadata.hasPendingWrites) {
+            nextConfirmedMap.set(raw.id, raw);
+          } else {
+            const prevConfirmed = serverConfirmedPoniesMapRef.current.get(raw.id);
+            if (prevConfirmed) nextConfirmedMap.set(raw.id, prevConfirmed);
+          }
           const pending = pendingPonyPayloadsRef.current.get(raw.id);
           return pending || raw;
         });
         rawFirestorePoniesMapRef.current = nextRawMap;
+        serverConfirmedPoniesMapRef.current = nextConfirmedMap;
+        setServerPoniesSyncTick((t) => t + 1);
 
         if (isFirestoreConnsReadyRef.current && isFirestoreStatusesReadyRef.current) {
           const nowMs = Date.now();
@@ -1013,10 +1064,92 @@ export default function App() {
     [ownedBadgeStatusIds]
   );
 
+  // Sync owned/unlocked badge IDs into /userSettings/{uid} only after the owning pony is confirmed on the server
+  useEffect(() => {
+    if (!user || !userSettingsLoaded || !isFirestorePoniesReady || !isFirestoreStatusesReady) return;
+    if (badgeUnlockSyncInFlightRef.current) return;
+
+    const missingIds = (ownedBadgeIdsKey ? ownedBadgeIdsKey.split('|') : []).filter(
+      (id) => id && !unlockedBadges.includes(id)
+    );
+    if (missingIds.length === 0) return;
+
+    const confirmedUserPonies = Array.from(serverConfirmedPoniesMapRef.current.values()).filter(
+      (p) => p.ownerId === user.uid
+    );
+    if (confirmedUserPonies.length === 0) return;
+
+    badgeUnlockSyncInFlightRef.current = true;
+    void (async () => {
+      try {
+        if (!adminSettings.allowExchangeStore) {
+          await unlockStoreItems({
+            badges: missingIds,
+            badgeProofPonyId: confirmedUserPonies[0].id,
+          });
+          return;
+        }
+
+        const freeQueue: string[] = [];
+        const byPony = new Map<string, string[]>();
+
+        missingIds.forEach((id) => {
+          const st = latestStatusesRef.current.find((s) => s.id === id);
+          const ownerPony = confirmedUserPonies.find((p) => {
+            const purchased = p.purchasedBadges || [];
+            return (
+              purchased.includes(id) ||
+              (st?.badgeIcon ? purchased.includes(st.badgeIcon) : false) ||
+              p.status === id ||
+              (st ? p.status === st.name : false)
+            );
+          });
+          if (ownerPony) {
+            const list = byPony.get(ownerPony.id) || [];
+            list.push(id);
+            byPony.set(ownerPony.id, list);
+          } else if (st && (!st.price || st.price === 0)) {
+            freeQueue.push(id);
+          }
+        });
+
+        for (const [proofPonyId, badges] of byPony.entries()) {
+          await unlockStoreItems({ badges, badgeProofPonyId: proofPonyId });
+        }
+        for (const freeId of freeQueue) {
+          await unlockStoreItems({
+            badges: [freeId],
+            badgeProofPonyId: confirmedUserPonies[0].id,
+          });
+        }
+      } finally {
+        badgeUnlockSyncInFlightRef.current = false;
+      }
+    })();
+  }, [
+    user,
+    userSettingsLoaded,
+    isFirestorePoniesReady,
+    isFirestoreStatusesReady,
+    ownedBadgeIdsKey,
+    unlockedBadges,
+    adminSettings.allowExchangeStore,
+    serverPoniesSyncTick,
+    unlockStoreItems,
+  ]);
+
+  const authorizedBadgeIdsKey = useMemo(() => {
+    if (!user || isAdmin) return '';
+    return (ownedBadgeIdsKey ? ownedBadgeIdsKey.split('|') : [])
+      .filter((id) => unlockedBadges.includes(id))
+      .sort()
+      .join('|');
+  }, [user, isAdmin, ownedBadgeIdsKey, unlockedBadges]);
+
   // Scoped Firestore subscription for private /badgePages documents:
   // - Signed-out: never reads badgePages and keeps map empty
   // - Admin: subscribes to badgePages for template management
-  // - Signed-in owner: subscribes ONLY to badgePages documents for badges owned by their own ponies
+  // - Signed-in owner: subscribes ONLY to badgePages documents confirmed in userSettings.unlockedBadges
   useEffect(() => {
     if (!user || !db) {
       setBadgePagesMap({});
@@ -1045,7 +1178,7 @@ export default function App() {
       return () => unsubAllPages();
     }
 
-    const ids = ownedBadgeIdsKey ? ownedBadgeIdsKey.split('|') : [];
+    const ids = authorizedBadgeIdsKey ? authorizedBadgeIdsKey.split('|') : [];
     if (ids.length === 0) {
       setBadgePagesMap({});
       return;
@@ -1088,7 +1221,7 @@ export default function App() {
     return () => {
       unsubs.forEach((unsub) => unsub());
     };
-  }, [user, isAdmin, ownedBadgeIdsKey]);
+  }, [user, isAdmin, authorizedBadgeIdsKey]);
 
   const statusesWithBadgePages = useMemo(() => {
     if (!user) {
@@ -1163,7 +1296,14 @@ export default function App() {
     latestPoniesRef.current = nextPonies;
     setPonies(nextPonies);
 
-    queuePonySync(effectiveUpdatedPony);
+    const immediateBadgeOrSpendChange =
+      !prevSelf ||
+      prevSelf.status !== effectiveUpdatedPony.status ||
+      (prevSelf.totalLoveSpent ?? 0) !== (effectiveUpdatedPony.totalLoveSpent ?? 0) ||
+      JSON.stringify(prevSelf.purchasedBadges || []) !== JSON.stringify(effectiveUpdatedPony.purchasedBadges || []) ||
+      JSON.stringify(prevSelf.acceptedBadges || []) !== JSON.stringify(effectiveUpdatedPony.acceptedBadges || []);
+
+    queuePonySync(effectiveUpdatedPony, immediateBadgeOrSpendChange);
     affectedOthers.forEach((other) => queuePonySync(other));
   }, [user, authIsAdmin, queuePonySync]);
 
@@ -1504,7 +1644,7 @@ export default function App() {
       }
       const safeId = sanitizeFirestoreId(newPony.id, 'pony');
       const effectiveOwnerId = newPony.ownerId || user.uid;
-      const effectiveOwnerName = newPony.ownerName || user.displayName || user.email?.split('@')[0] || 'Community Member';
+      const effectiveOwnerName = newPony.ownerName || user.displayName || 'Community Member';
       const isFirst = latestPoniesRef.current.length === 0;
       const hasExistingOwnedPony = latestPoniesRef.current.some((p) => p.ownerId === effectiveOwnerId);
       const nowIso = new Date().toISOString();
@@ -1765,36 +1905,6 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [user, isFirestorePoniesReady, isFirestoreConnsReady, ponies, connections, currentUserPony, dailyFreeGifts, theme]);
 
-  // Periodically report Pony Network presence for the signed-in user's pony so bookmarklet friends can detect logins
-  useEffect(() => {
-    if (!user || !currentUserPony?.id) return;
-    let cancelled = false;
-    const sendPresence = async () => {
-      if (cancelled) return;
-      try {
-        const idToken = await user.getIdToken();
-        await fetch('/api/pony-friends/presence', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({ sourcePonyId: currentUserPony.id }),
-        });
-      } catch {
-        // Ignore transient errors
-      }
-    };
-    void sendPresence();
-    const interval = setInterval(() => {
-      void sendPresence();
-    }, 60_000);
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [user, currentUserPony?.id]);
-
   // Automatically connect registered ponies & apply daily free gifts confirmed via the Pony Friends bookmarklet
   const handleCreateConnectionRef = useRef(handleCreateConnection);
   handleCreateConnectionRef.current = handleCreateConnection;
@@ -1965,7 +2075,7 @@ export default function App() {
             } catch {}
           }
 
-          if (!processedSet.has(processedGiftId)) {
+          if (!processedSet.has(processedGiftId) && !alreadyGiftedToday) {
             const rawDoc = rawFirestorePoniesMapRef.current.get(giftTargetPony.id);
             const baseOverall = Math.max(giftTargetPony.totalOverallLove ?? 0, rawDoc?.totalOverallLove ?? 0);
             const exactCurrent =
@@ -2843,6 +2953,36 @@ export default function App() {
         )}
       </main>
 
+      {/* 6. Page Footer with Terms of Service & Privacy Policy */}
+      <footer
+        className="w-full border-t mt-auto py-3 transition-colors shrink-0"
+        style={{
+          borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
+          backgroundColor: `${theme.bgColor}f0`,
+          color: theme.textColor,
+        }}
+      >
+        <div className="max-w-7xl w-full mx-auto px-2 sm:px-4 lg:px-6 flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={() => setIsTermsOfServiceOpen(true)}
+            className="hover:underline transition-opacity cursor-pointer opacity-85 hover:opacity-100 text-xs font-medium"
+            style={{ color: theme.textColor }}
+          >
+            Terms of Service
+          </button>
+          <span className="text-xs opacity-40" style={{ color: theme.textColor }}>·</span>
+          <button
+            type="button"
+            onClick={() => setIsPrivacyPolicyOpen(true)}
+            className="hover:underline transition-opacity cursor-pointer opacity-85 hover:opacity-100 text-xs font-medium"
+            style={{ color: theme.textColor }}
+          >
+            Privacy Policy
+          </button>
+        </div>
+      </footer>
+
       {/* 7. Modals */}
       {/* Full Pony Profile & Lore Editor Modal */}
       {fullDetailPony && (
@@ -2869,6 +3009,73 @@ export default function App() {
           onNavigateToPony={(id) => {
             setSelectedPonyId(id);
             setFullDetailPonyId(id);
+          }}
+          onSendLoveTransfer={async (senderPony, recipientPony, amount) => {
+            if (!user || !db || amount <= 0 || senderPony.id === recipientPony.id) return;
+            const rawSender = rawFirestorePoniesMapRef.current.get(senderPony.id);
+            const rawSenderCurr = rawSender?.currentLoveTotal ?? 0;
+            if ((senderPony.currentLoveTotal ?? 0) > rawSenderCurr + 0.01) {
+              await persistAccruedBalancesToFirestore(latestPoniesRef.current, true);
+            }
+
+            const nowIso = new Date().toISOString();
+            const senderCurr = Math.max(0, (senderPony.currentLoveTotal ?? 0) - amount);
+            const senderGiven = (senderPony.totalLoveGiven || 0) + amount;
+            const recipRaw = rawFirestorePoniesMapRef.current.get(recipientPony.id);
+            const recipOverall = Math.max(recipientPony.totalOverallLove ?? 0, recipRaw?.totalOverallLove ?? 0) + amount;
+            const recipCurrent = Math.max(recipientPony.currentLoveTotal ?? 0, recipRaw?.currentLoveTotal ?? 0) + amount;
+
+            const updatedSender: PonyNode = {
+              ...senderPony,
+              currentLoveTotal: senderCurr,
+              totalLoveGiven: senderGiven,
+              updatedAt: nowIso,
+            };
+            const updatedRecip: PonyNode = {
+              ...recipientPony,
+              totalOverallLove: recipOverall,
+              currentLoveTotal: recipCurrent,
+              updatedAt: nowIso,
+            };
+
+            [senderPony.id, recipientPony.id].forEach((pid) => {
+              const t = pendingPonyTimersRef.current.get(pid);
+              if (t) {
+                clearTimeout(t);
+                pendingPonyTimersRef.current.delete(pid);
+              }
+              pendingPonyPayloadsRef.current.delete(pid);
+            });
+
+            const batch = writeBatch(db);
+            batch.set(
+              doc(db, 'ponies', updatedSender.id),
+              stripUndefined({
+                currentLoveTotal: senderCurr,
+                totalLoveGiven: senderGiven,
+                updatedAt: nowIso,
+              }),
+              { merge: true }
+            );
+            batch.set(
+              doc(db, 'ponies', updatedRecip.id),
+              stripUndefined({
+                totalOverallLove: recipOverall,
+                currentLoveTotal: recipCurrent,
+                ...(updatedRecip.ownerId !== user.uid ? { lastGiftSenderId: updatedSender.id } : {}),
+                updatedAt: nowIso,
+              }),
+              { merge: true }
+            );
+            await batch.commit();
+
+            setPonies((prev) =>
+              prev.map((p) => {
+                if (p.id === updatedSender.id) return updatedSender;
+                if (p.id === updatedRecip.id) return updatedRecip;
+                return p;
+              })
+            );
           }}
         />
       )}
@@ -2936,6 +3143,8 @@ export default function App() {
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}
+        onOpenPrivacyPolicy={() => setIsPrivacyPolicyOpen(true)}
+        onOpenTermsOfService={() => setIsTermsOfServiceOpen(true)}
       />
 
       {/* Administration Modal */}
@@ -2954,6 +3163,22 @@ export default function App() {
             onToggleSimulateNonAdmin={() => setIsSimulatingNonAdmin(prev => !prev)}
           />
         </Suspense>
+      )}
+
+      {/* Banned Account Notice Banner */}
+      {bannedNotice && (
+        <div
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] border-2 border-red-500/60 bg-red-950/95 text-red-100 shadow-2xl rounded-2xl px-5 py-3 flex items-center gap-4 backdrop-blur-md"
+        >
+          <span className="text-xs font-bold">{bannedNotice}</span>
+          <button
+            type="button"
+            onClick={clearBannedNotice}
+            className="px-3 py-1 rounded-lg bg-red-800/80 hover:bg-red-700 text-xs font-bold text-white cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       {/* Floating Non-Admin Simulation Exit Banner */}
@@ -3048,6 +3273,19 @@ export default function App() {
         activePony={currentUserPony}
         onUpdatePony={handleUpdatePony}
         isSimulatingNonAdmin={isSimulatingNonAdmin}
+      />
+
+      {/* Terms of Service Modal */}
+      <TermsOfServiceModal
+        isOpen={isTermsOfServiceOpen}
+        onClose={() => setIsTermsOfServiceOpen(false)}
+        onOpenPrivacyPolicy={() => setIsPrivacyPolicyOpen(true)}
+      />
+
+      {/* Privacy Policy Modal */}
+      <PrivacyPolicyModal
+        isOpen={isPrivacyPolicyOpen}
+        onClose={() => setIsPrivacyPolicyOpen(false)}
       />
     </div>
   );

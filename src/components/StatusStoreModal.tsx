@@ -175,10 +175,6 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
     if (!badges.includes(s.id)) badges.push(s.id);
     if (s.badgeIcon && !badges.includes(s.badgeIcon)) badges.push(s.badgeIcon);
 
-    unlockStoreItems({
-      badges: [s.id, ...(s.badgeIcon ? [s.badgeIcon] : [])],
-    });
-
     const updatedPony: PonyNode = {
       ...pony,
       status: s.id,

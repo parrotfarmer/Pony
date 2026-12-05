@@ -43,6 +43,7 @@ interface PonyDetailModalProps {
   onOpenAdminPopup?: (type: any, title: string, message: string, confirmLabel: string, onConfirm: (val?: any) => void, entityName?: string) => void;
   onNavigateToPony: (id: string) => void;
   onDeletePony?: (ponyId: string) => void;
+  onSendLoveTransfer?: (sender: PonyNode, recipient: PonyNode, amount: number) => Promise<void>;
 }
 
 export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
@@ -66,6 +67,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   onOpenAdminPopup,
   onNavigateToPony,
   onDeletePony,
+  onSendLoveTransfer,
 }) => {
   if (!pony) return null;
 
@@ -345,7 +347,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   };
 
   // Gift of Love handler
-  const handleSendGift = (amount: number) => {
+  const handleSendGift = async (amount: number) => {
     if (!activeViewerPony || activeViewerPony.id === pony.id) return;
     if (amount <= 0) return;
     if (viewerExactCurrentLove < amount) {
@@ -353,22 +355,34 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
       return;
     }
 
-    // 1. Deduct from viewer pony (gifts do NOT increase totalLoveSpent, which only tracks purchases)
     const updatedViewer: PonyNode = {
       ...activeViewerPony,
       currentLoveTotal: Math.max(0, viewerExactCurrentLove - amount),
       totalLoveGiven: (activeViewerPony.totalLoveGiven || 0) + amount,
     };
 
-    // 2. Add to recipient pony (without folding treatsReceived into totalOverallLove)
     const updatedRecipient: PonyNode = {
       ...pony,
       totalOverallLove: rawOverallLove + amount,
       currentLoveTotal: exactCurrentLove + amount,
     };
 
-    onUpdatePony(updatedViewer);
-    onUpdatePony(updatedRecipient);
+    if (onSendLoveTransfer) {
+      try {
+        await onSendLoveTransfer(
+          { ...activeViewerPony, currentLoveTotal: viewerExactCurrentLove },
+          { ...pony, totalOverallLove: rawOverallLove, currentLoveTotal: exactCurrentLove },
+          amount
+        );
+      } catch (err) {
+        console.error('Love gift transfer failed:', err);
+        alert('Could not complete Love transfer. Please try again.');
+        return;
+      }
+    } else {
+      onUpdatePony(updatedViewer);
+      onUpdatePony(updatedRecipient);
+    }
 
     setGiftSuccessMsg(`🎁 Sent ${amount} Love to ${pony.name}!`);
     setTimeout(() => setGiftSuccessMsg(null), 4000);

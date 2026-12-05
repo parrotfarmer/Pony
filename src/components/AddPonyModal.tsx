@@ -84,7 +84,7 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
       lastAccruedDate: todayDate,
       lastAccruedAt: nowIso,
       ownerId: user.uid,
-      ownerName: user.displayName || user.email?.split('@')[0] || 'Community Member',
+      ownerName: user.displayName || 'Community Member',
       customData: {},
       favoriteTreat,
       hobby,

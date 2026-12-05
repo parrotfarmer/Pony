@@ -6,6 +6,8 @@ export interface UserProfile {
   displayName: string;
   photoURL?: string;
   role: UserRole;
+  banned?: boolean;
+  bannedAt?: string;
   createdAt: string;
   updatedAt: string;
 }

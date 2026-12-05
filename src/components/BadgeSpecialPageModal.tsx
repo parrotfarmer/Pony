@@ -167,7 +167,11 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
   const handleAccept = () => {
     if (!pony || !onUpdatePony || !hasCheckedAccept) return;
     const accepted = Array.from(new Set([...(pony.acceptedBadges || []), status.id]));
-    const purchased = Array.from(new Set([...(pony.purchasedBadges || []), status.id]));
+    const isFree = !status.price || status.price === 0;
+    const purchased =
+      adminSettings.allowExchangeStore && isFree
+        ? [...(pony.purchasedBadges || [])]
+        : Array.from(new Set([...(pony.purchasedBadges || []), status.id]));
 
     let nextStatusId = pony.status;
 

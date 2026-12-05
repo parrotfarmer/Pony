@@ -12,7 +12,7 @@ import {
   setDoc,
   limit,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { SpeciesOption, ElementOption, LocationOption } from '../types/pony';
 import { useAuth } from './AuthContext';
 import { stripUndefined, sanitizeFirestoreId } from '../utils/firestoreHelpers';
@@ -171,7 +171,13 @@ interface SettingsContextType {
   unlockedBorders: string[];
   unlockedPerks: string[];
   unlockedBadges: string[];
-  unlockStoreItems: (items: { borders?: string[]; perks?: string[]; badges?: string[] }) => void;
+  userSettingsLoaded: boolean;
+  unlockStoreItems: (items: {
+    borders?: string[];
+    perks?: string[];
+    badges?: string[];
+    badgeProofPonyId?: string;
+  }) => Promise<boolean>;
   dailyFreeGifts: Record<string, string>;
   recordDailyFreeGift: (viewerPonyId: string, targetPonyId: string, dateStr: string) => void;
   onboardingCompleted: boolean;
@@ -257,6 +263,7 @@ interface UserSettingsDoc {
   unlockedBorders?: string[];
   unlockedPerks?: string[];
   unlockedBadges?: string[];
+  badgeProofPonyId?: string;
   dailyFreeGifts?: Record<string, string>;
   onboardingCompleted?: boolean;
   updatedAt?: string;
@@ -322,13 +329,21 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   });
 
+  const [userSettingsLoaded, setUserSettingsLoaded] = useState<boolean>(false);
+  const unlockedBordersRef = useRef<string[]>(unlockedBorders);
+  unlockedBordersRef.current = unlockedBorders;
+  const unlockedPerksRef = useRef<string[]>(unlockedPerks);
+  unlockedPerksRef.current = unlockedPerks;
+  const unlockedBadgesRef = useRef<string[]>(unlockedBadges);
+  unlockedBadgesRef.current = unlockedBadges;
+
   // Debounced & deduplicated sync helper for /userSettings/{uid}
   const userSettingsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingUserSettingsRef = useRef<Partial<UserSettingsDoc> | null>(null);
   const lastUserSettingsHashRef = useRef<string>('');
 
   const flushUserSettings = useCallback(
-    async (uidOverride?: string) => {
+    async (uidOverride?: string): Promise<boolean> => {
       const targetUid = uidOverride || user?.uid;
       const pending = pendingUserSettingsRef.current;
       pendingUserSettingsRef.current = null;
@@ -336,16 +351,16 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         clearTimeout(userSettingsTimerRef.current);
         userSettingsTimerRef.current = null;
       }
-      if (!targetUid || !pending) return;
+      if (!targetUid || !pending || !auth.currentUser || auth.currentUser.uid !== targetUid) return false;
 
       const cleanPayload = stripUndefined({
         uid: targetUid,
         ...pending,
       });
+      let hash = '';
       try {
-        const hash = JSON.stringify(cleanPayload);
-        if (hash === lastUserSettingsHashRef.current) return;
-        lastUserSettingsHashRef.current = hash;
+        hash = JSON.stringify(cleanPayload);
+        if (hash === lastUserSettingsHashRef.current) return true;
       } catch {}
 
       try {
@@ -357,28 +372,31 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           },
           { merge: true }
         );
+        if (hash) lastUserSettingsHashRef.current = hash;
+        return true;
       } catch (err) {
         console.warn('Failed syncing userSettings:', err);
+        return false;
       }
     },
     [user?.uid]
   );
 
   const queueUserSettingsSync = useCallback(
-    (partial: Partial<UserSettingsDoc>, immediate = false) => {
-      if (!user?.uid) return;
+    (partial: Partial<UserSettingsDoc>, immediate = false): Promise<boolean> => {
+      if (!user?.uid) return Promise.resolve(false);
       pendingUserSettingsRef.current = {
         ...(pendingUserSettingsRef.current || {}),
         ...partial,
       };
       if (immediate) {
-        void flushUserSettings(user.uid);
-        return;
+        return flushUserSettings(user.uid);
       }
       if (userSettingsTimerRef.current) clearTimeout(userSettingsTimerRef.current);
       userSettingsTimerRef.current = setTimeout(() => {
         void flushUserSettings(user.uid);
       }, 800);
+      return Promise.resolve(true);
     },
     [user?.uid, flushUserSettings]
   );
@@ -608,6 +626,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         pendingUserSettingsRef.current = null;
         lastUserSettingsHashRef.current = '';
+        setUserSettingsLoaded(false);
         setOnboardingCompleted(false);
         setUnlockedBorders([]);
         setUnlockedPerks([]);
@@ -625,6 +644,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     let cancelled = false;
+    setUserSettingsLoaded(false);
 
     const loadUserSettingsOnce = async () => {
       try {
@@ -678,6 +698,10 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       } catch (err) {
         console.warn('Could not load userSettings from Firestore:', err);
+      } finally {
+        if (!cancelled) {
+          setUserSettingsLoaded(true);
+        }
       }
     };
 
@@ -892,10 +916,16 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const unlockStoreItems = useCallback(
-    (items: { borders?: string[]; perks?: string[]; badges?: string[] }) => {
+    async (items: {
+      borders?: string[];
+      perks?: string[];
+      badges?: string[];
+      badgeProofPonyId?: string;
+    }): Promise<boolean> => {
       const syncPayload: Partial<UserSettingsDoc> = {};
       if (items.borders && items.borders.length > 0) {
-        const nextBorders = Array.from(new Set([...unlockedBorders, ...items.borders]));
+        const nextBorders = Array.from(new Set([...unlockedBordersRef.current, ...items.borders]));
+        unlockedBordersRef.current = nextBorders;
         setUnlockedBorders(nextBorders);
         syncPayload.unlockedBorders = nextBorders;
         try {
@@ -903,7 +933,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         } catch {}
       }
       if (items.perks && items.perks.length > 0) {
-        const nextPerks = Array.from(new Set([...unlockedPerks, ...items.perks]));
+        const nextPerks = Array.from(new Set([...unlockedPerksRef.current, ...items.perks]));
+        unlockedPerksRef.current = nextPerks;
         setUnlockedPerks(nextPerks);
         syncPayload.unlockedPerks = nextPerks;
         try {
@@ -911,18 +942,23 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         } catch {}
       }
       if (items.badges && items.badges.length > 0) {
-        const nextBadges = Array.from(new Set([...unlockedBadges, ...items.badges]));
+        const nextBadges = Array.from(new Set([...unlockedBadgesRef.current, ...items.badges]));
+        unlockedBadgesRef.current = nextBadges;
         setUnlockedBadges(nextBadges);
         syncPayload.unlockedBadges = nextBadges;
+        if (items.badgeProofPonyId) {
+          syncPayload.badgeProofPonyId = items.badgeProofPonyId;
+        }
         try {
           localStorage.setItem('unlocked_badges', JSON.stringify(nextBadges));
         } catch {}
       }
       if (Object.keys(syncPayload).length > 0) {
-        queueUserSettingsSync(syncPayload, true);
+        return queueUserSettingsSync(syncPayload, true);
       }
+      return true;
     },
-    [unlockedBorders, unlockedPerks, unlockedBadges, queueUserSettingsSync]
+    [queueUserSettingsSync]
   );
 
   const recordDailyFreeGift = useCallback(
@@ -980,6 +1016,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         unlockedBorders,
         unlockedPerks,
         unlockedBadges,
+        userSettingsLoaded,
         unlockStoreItems,
         dailyFreeGifts,
         recordDailyFreeGift,
