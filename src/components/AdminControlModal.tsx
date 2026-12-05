@@ -128,7 +128,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
       <div 
         className="relative w-full max-w-2xl max-h-[90vh] border rounded-2xl shadow-2xl flex flex-col overflow-hidden pointer-events-auto theme-border-hover"
         style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}

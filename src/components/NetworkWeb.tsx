@@ -68,17 +68,46 @@ const FlowParticlesLayer: React.FC<{
   enabled: boolean;
   beams: FlowBeamGeometry[];
   connectionStyle: 'lines' | 'circle';
-}> = React.memo(({ enabled, beams, connectionStyle }) => {
-  const [animationTick, setAnimationTick] = useState(0);
+  particleColor: string;
+}> = React.memo(({ enabled, beams, connectionStyle, particleColor }) => {
+  const particleRefs = useRef<Array<SVGGElement | null>>([]);
+  const progressRef = useRef<number>(0);
 
   useEffect(() => {
     if (!enabled || beams.length === 0) {
-      setAnimationTick(0);
+      progressRef.current = 0;
       return;
     }
 
     let animId: number | null = null;
     let lastUpdate = performance.now();
+
+    const updatePositions = (t: number) => {
+      for (let i = 0; i < beams.length; i++) {
+        const b = beams[i];
+        const el = particleRefs.current[i];
+        if (!el || b.distance <= 30) continue;
+        const particleT = (t + b.sIdx * 0.3) % 1;
+        let px: number;
+        let py: number;
+
+        if (connectionStyle === 'circle') {
+          const midX = (b.fromX + b.toX) / 2;
+          const midY = (b.fromY + b.toY) / 2;
+          const r = b.distance / 2;
+          const angle0 = Math.atan2(b.fromY - midY, b.fromX - midX);
+          const curAngle = angle0 + Math.PI * particleT;
+          px = midX + r * Math.cos(curAngle);
+          py = midY + r * Math.sin(curAngle);
+        } else {
+          px = b.fromX + (b.toX - b.fromX) * particleT;
+          py = b.fromY + (b.toY - b.fromY) * particleT;
+        }
+        el.setAttribute('transform', `translate(${px.toFixed(1)}, ${py.toFixed(1)})`);
+      }
+    };
+
+    updatePositions(progressRef.current);
 
     const animate = (now: number) => {
       if (typeof document !== 'undefined' && document.hidden) {
@@ -86,10 +115,11 @@ const FlowParticlesLayer: React.FC<{
         return;
       }
       const deltaMs = now - lastUpdate;
-      if (deltaMs >= 33) {
+      if (deltaMs >= 42) {
         const step = 0.015 * (deltaMs / 16.67);
         lastUpdate = now;
-        setAnimationTick(prev => (prev + step) % 1);
+        progressRef.current = (progressRef.current + step) % 1;
+        updatePositions(progressRef.current);
       }
       animId = requestAnimationFrame(animate);
     };
@@ -110,40 +140,25 @@ const FlowParticlesLayer: React.FC<{
       if (animId !== null) cancelAnimationFrame(animId);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [enabled, beams.length]);
+  }, [enabled, beams, connectionStyle]);
 
   if (!enabled || beams.length === 0) return null;
 
   return (
     <g className="pointer-events-none">
-      {beams.map((b) => {
+      {beams.map((b, idx) => {
         if (b.distance <= 30) return null;
-        const particleT = (animationTick + b.sIdx * 0.3) % 1;
-        let px: number;
-        let py: number;
-
-        if (connectionStyle === 'circle') {
-          const midX = (b.fromX + b.toX) / 2;
-          const midY = (b.fromY + b.toY) / 2;
-          const r = b.distance / 2;
-          const angle0 = Math.atan2(b.fromY - midY, b.fromX - midX);
-          const curAngle = angle0 + Math.PI * particleT;
-          px = midX + r * Math.cos(curAngle);
-          py = midY + r * Math.sin(curAngle);
-        } else {
-          px = b.fromX + (b.toX - b.fromX) * particleT;
-          py = b.fromY + (b.toY - b.fromY) * particleT;
-        }
-
         return (
-          <circle
+          <g
             key={`particle-${b.key}`}
-            cx={px}
-            cy={py}
-            r={4}
-            fill="#ffffff"
-            filter="url(#glow-filter)"
-          />
+            ref={(el) => {
+              particleRefs.current[idx] = el;
+            }}
+            transform={`translate(${b.fromX}, ${b.fromY})`}
+          >
+            <circle r={6.5} fill={particleColor} fillOpacity={0.32} />
+            <circle r={3.2} fill="#ffffff" />
+          </g>
         );
       })}
     </g>
@@ -176,8 +191,39 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const worldGroupRef = useRef<SVGGElement>(null);
   const { theme, adminSettings } = useSettings();
-  const liveFlowAnimationsEnabled = Boolean(adminSettings.allowLiveFlowAnimations);
+
+  const [isInViewport, setIsInViewport] = useState(true);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]) {
+          setIsInViewport(entries[0].isIntersecting);
+        }
+      },
+      { threshold: 0.01 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setPrefersReducedMotion(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  const liveFlowAnimationsEnabled =
+    Boolean(adminSettings.allowLiveFlowAnimations) && isInViewport && !prefersReducedMotion;
 
   const isOwner = useCallback((pony: PonyNode | null | undefined): boolean => {
     if (!pony) return false;
@@ -196,11 +242,9 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     return currentUserId ? (ponies.find(p => p.ownerId === currentUserId) || null) : null;
   }, [nodeMap, ponies, currentUserPonyId, currentUserId]);
 
-  // Viewport pan & zoom transform
-  const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1 });
-  const [targetTransform, setTargetTransform] = useState({ x: 0, y: 0, scale: 1 });
-  const transformRef = useRef(transform);
-  transformRef.current = transform;
+  // Imperative GPU-friendly pan & zoom transform (zero React re-renders during pan/zoom/center)
+  const transformRef = useRef({ x: 0, y: 0, scale: 1 });
+  const targetTransformRef = useRef({ x: 0, y: 0, scale: 1 });
   const animationFrameRef = useRef<number | null>(null);
   
   const [isPanning, setIsPanning] = useState(false);
@@ -338,8 +382,6 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
   const poniesRef = useRef(ponies);
   poniesRef.current = ponies;
-  const transformScaleRef = useRef(transform.scale);
-  transformScaleRef.current = transform.scale;
 
   const getViewportSize = useCallback(() => {
     const el = containerRef.current || svgRef.current;
@@ -351,51 +393,56 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     };
   }, []);
 
-  // Smooth animation for transform — reads live transformRef so React 18 batching never stalls at frame 1
-  useEffect(() => {
-    let cancelled = false;
-    if (animationFrameRef.current) {
+  const applyWorldTransform = useCallback((next: { x: number; y: number; scale: number }) => {
+    transformRef.current = next;
+    if (worldGroupRef.current) {
+      worldGroupRef.current.setAttribute(
+        'transform',
+        `translate(${next.x}, ${next.y}) scale(${next.scale})`
+      );
+    }
+  }, []);
+
+  const cancelTransformAnimation = useCallback(() => {
+    if (animationFrameRef.current !== null) {
       cancelAnimationFrame(animationFrameRef.current);
       animationFrameRef.current = null;
     }
+  }, []);
+
+  const startSmoothTransformTo = useCallback((target: { x: number; y: number; scale: number }) => {
+    targetTransformRef.current = target;
+    cancelTransformAnimation();
 
     const animate = () => {
-      if (cancelled) return;
       const prev = transformRef.current;
-      const dx = targetTransform.x - prev.x;
-      const dy = targetTransform.y - prev.y;
-      const ds = targetTransform.scale - prev.scale;
+      const goal = targetTransformRef.current;
+      const dx = goal.x - prev.x;
+      const dy = goal.y - prev.y;
+      const ds = goal.scale - prev.scale;
 
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(ds) < 0.005) {
-        if (prev.x !== targetTransform.x || prev.y !== targetTransform.y || prev.scale !== targetTransform.scale) {
-          transformRef.current = targetTransform;
-          setTransform(targetTransform);
-        }
+        applyWorldTransform(goal);
         animationFrameRef.current = null;
         return;
       }
 
-      const next = {
+      applyWorldTransform({
         x: prev.x + dx * 0.25,
         y: prev.y + dy * 0.25,
         scale: prev.scale + ds * 0.25,
-      };
-      transformRef.current = next;
-      setTransform(next);
+      });
       animationFrameRef.current = requestAnimationFrame(animate);
     };
 
     animationFrameRef.current = requestAnimationFrame(animate);
-    return () => {
-      cancelled = true;
-      if (animationFrameRef.current) {
-        cancelAnimationFrame(animationFrameRef.current);
-        animationFrameRef.current = null;
-      }
-    };
-  }, [targetTransform]);
+  }, [applyWorldTransform, cancelTransformAnimation]);
 
-  // Sync external selectedPonyId & centerTrigger in viewport without re-centering on 10s love pulses
+  useEffect(() => {
+    return () => cancelTransformAnimation();
+  }, [cancelTransformAnimation]);
+
+  // Sync external selectedPonyId & centerTrigger in viewport without re-centering on love pulses
   useEffect(() => {
     if (selectedPonyId) {
       setSelectedPonyIds(new Set([selectedPonyId]));
@@ -403,8 +450,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       const { width, height } = getViewportSize();
       if (targetPony && width > 0 && height > 0) {
         const coords = localDragPositionsRef.current[targetPony.id] || localViewPositionsRef.current[targetPony.id] || { x: targetPony.x, y: targetPony.y };
-        const scale = transformScaleRef.current || 1;
-        setTargetTransform({
+        const scale = transformRef.current.scale || 1;
+        startSmoothTransformTo({
           scale,
           x: width / 2 - coords.x * scale,
           y: height / 2 - coords.y * scale,
@@ -413,14 +460,13 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     } else {
       setSelectedPonyIds(new Set());
     }
-  }, [selectedPonyId, centerTrigger, getViewportSize]);
+  }, [selectedPonyId, centerTrigger, getViewportSize, startSmoothTransformTo]);
 
   // Close context menu on global click
   useEffect(() => {
+    if (!contextMenu.visible) return;
     const handleGlobalClick = () => {
-      if (contextMenu.visible) {
-        setContextMenu(prev => ({ ...prev, visible: false }));
-      }
+      setContextMenu(prev => ({ ...prev, visible: false }));
     };
     window.addEventListener('click', handleGlobalClick);
     return () => window.removeEventListener('click', handleGlobalClick);
@@ -435,10 +481,10 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       y: height / 2 - 300,
       scale: 0.95,
     };
-    transformRef.current = next;
-    setTransform(next);
-    setTargetTransform(next);
-  }, [getViewportSize]);
+    cancelTransformAnimation();
+    targetTransformRef.current = next;
+    applyWorldTransform(next);
+  }, [getViewportSize, applyWorldTransform, cancelTransformAnimation]);
 
   useEffect(() => {
     handleResetView();
@@ -494,29 +540,30 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     }
   };
 
-  // Window-level mouse movement and mouse up for responsive local dragging & panning (commits to App/Firestore once on mouseup)
+  // Window-level mouse movement and mouse up for responsive local dragging & panning
   useEffect(() => {
     if (!draggingNodeId && !isPanning) return;
 
     const handleWindowMouseMove = (e: MouseEvent) => {
+      const currentScale = transformRef.current.scale || 1;
       if (isPanning) {
         hasPannedRef.current = true;
+        cancelTransformAnimation();
         const nextTransform = {
           x: e.clientX - panStart.x,
           y: e.clientY - panStart.y,
-          scale: transform.scale,
+          scale: currentScale,
         };
-        transformRef.current = nextTransform;
-        setTransform(nextTransform);
-        setTargetTransform(nextTransform);
+        targetTransformRef.current = nextTransform;
+        applyWorldTransform(nextTransform);
       } else if (draggingNodeId) {
         const dist = Math.hypot(e.clientX - dragStartMouseRef.current.x, e.clientY - dragStartMouseRef.current.y);
         if (dist > 3) {
           hasDraggedRef.current = true;
         }
 
-        const deltaX = (e.clientX - dragStartMouseRef.current.x) / transform.scale;
-        const deltaY = (e.clientY - dragStartMouseRef.current.y) / transform.scale;
+        const deltaX = (e.clientX - dragStartMouseRef.current.x) / currentScale;
+        const deltaY = (e.clientY - dragStartMouseRef.current.y) / currentScale;
 
         const isGroupDrag = selectedPonyIds.size > 1 && selectedPonyIds.has(draggingNodeId);
         const nextOverrides: Record<string, { x: number; y: number }> = {};
@@ -588,7 +635,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       window.removeEventListener('mousemove', handleWindowMouseMove);
       window.removeEventListener('mouseup', handleWindowMouseUp);
     };
-  }, [draggingNodeId, isPanning, panStart, transform.scale, selectedPonyIds, isConnectMode, isAdmin, currentUserId, isOwner, onSelectPony, onUpdatePony, onUpdatePonies]);
+  }, [draggingNodeId, isPanning, panStart, selectedPonyIds, isConnectMode, isAdmin, currentUserId, isOwner, onSelectPony, onUpdatePony, onUpdatePonies, applyWorldTransform, cancelTransformAnimation]);
 
   // Zoom handlers with non-passive wheel listener
   useEffect(() => {
@@ -597,6 +644,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
     const handleWheel = (e: WheelEvent) => {
       e.preventDefault();
+      cancelTransformAnimation();
       const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
       const prev = transformRef.current;
       const newScale = Math.min(2.5, Math.max(0.35, prev.scale * zoomFactor));
@@ -609,16 +657,15 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
         x: mouseX - (mouseX - prev.x) * (newScale / prev.scale),
         y: mouseY - (mouseY - prev.y) * (newScale / prev.scale),
       };
-      transformRef.current = nextTransform;
-      setTransform(nextTransform);
-      setTargetTransform(nextTransform);
+      targetTransformRef.current = nextTransform;
+      applyWorldTransform(nextTransform);
     };
 
     el.addEventListener('wheel', handleWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', handleWheel);
     };
-  }, []);
+  }, [applyWorldTransform, cancelTransformAnimation]);
 
   const handleZoom = (direction: 'in' | 'out') => {
     const factor = direction === 'in' ? 1.25 : 0.8;
@@ -628,14 +675,14 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     if (width > 0 && height > 0) {
       const centerX = width / 2;
       const centerY = height / 2;
+      cancelTransformAnimation();
       const nextTransform = {
         scale: newScale,
         x: centerX - (centerX - prev.x) * (newScale / prev.scale),
         y: centerY - (centerY - prev.y) * (newScale / prev.scale),
       };
-      transformRef.current = nextTransform;
-      setTransform(nextTransform);
-      setTargetTransform(nextTransform);
+      targetTransformRef.current = nextTransform;
+      applyWorldTransform(nextTransform);
     }
   };
 
@@ -647,7 +694,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
     setIsPanning(true);
     hasPannedRef.current = false;
-    setPanStart({ x: e.clientX - transform.x, y: e.clientY - transform.y });
+    setPanStart({ x: e.clientX - transformRef.current.x, y: e.clientY - transformRef.current.y });
     setSelectedConnectionId(null);
   };
 
@@ -709,8 +756,9 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
     if (containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect();
-      const canvasX = (e.clientX - rect.left - transform.x) / transform.scale;
-      const canvasY = (e.clientY - rect.top - transform.y) / transform.scale;
+      const t = transformRef.current;
+      const canvasX = (e.clientX - rect.left - t.x) / t.scale;
+      const canvasY = (e.clientY - rect.top - t.y) / t.scale;
 
       setContextMenu({
         visible: true,
@@ -730,8 +778,9 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     e.preventDefault();
     if (containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect();
-      const canvasX = (e.clientX - rect.left - transform.x) / transform.scale;
-      const canvasY = (e.clientY - rect.top - transform.y) / transform.scale;
+      const t = transformRef.current;
+      const canvasX = (e.clientX - rect.left - t.x) / t.scale;
+      const canvasY = (e.clientY - rect.top - t.y) / t.scale;
 
       setContextMenu({
         visible: true,
@@ -754,12 +803,12 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     if (!targetPony || width <= 0 || height <= 0) return;
     const scale = transformRef.current.scale || 1;
     const coords = getPonyCoords(targetPony);
-    setTargetTransform({
+    startSmoothTransformTo({
       scale,
       x: width / 2 - coords.x * scale,
       y: height / 2 - coords.y * scale,
     });
-  }, [getViewportSize, getPonyCoords]);
+  }, [getViewportSize, getPonyCoords, startSmoothTransformTo]);
 
   const handleCenterOnMainOrTopPony = useCallback(() => {
     if (ponies.length === 0) return;
@@ -1052,11 +1101,11 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       y: (height || 600) / 2 - centerY,
       scale: 0.95,
     };
-    transformRef.current = nextLayoutTransform;
-    setTransform(nextLayoutTransform);
-    setTargetTransform(nextLayoutTransform);
+    cancelTransformAnimation();
+    targetTransformRef.current = nextLayoutTransform;
+    applyWorldTransform(nextLayoutTransform);
     setIsOrderDropdownOpen(false);
-  }, [ponies, isAdmin, currentUserId, connections, receivedLoveMap, onUpdatePonies, onUpdatePony, getViewportSize]);
+  }, [ponies, isAdmin, currentUserId, connections, receivedLoveMap, onUpdatePonies, onUpdatePony, getViewportSize, applyWorldTransform, cancelTransformAnimation]);
 
   const isMatch = (pony: PonyNode) => {
     if (!searchQuery.trim()) return true;
@@ -1093,7 +1142,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       ref={containerRef}
       onMouseEnter={() => setIsHoveringMap(true)}
       onMouseLeave={() => setIsHoveringMap(false)}
-      className={`relative w-full flex-1 min-h-0 sm:flex-none sm:h-[600px] lg:h-[650px] rounded-none sm:rounded-2xl border-x-0 border-b-0 sm:border overflow-hidden shadow-2xl backdrop-blur-md select-none ${
+      className={`relative w-full flex-1 min-h-0 sm:flex-none sm:h-[600px] lg:h-[650px] rounded-none sm:rounded-2xl border-x-0 border-b-0 sm:border overflow-hidden shadow-2xl select-none ${
         isConnectMode ? 'cursor-crosshair' : ''
       } ${isFullScreen ? '!rounded-none !border-0 !h-screen !w-screen' : ''}`}
       style={{
@@ -1138,7 +1187,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
       {/* Top Right Controls: Order By Dropdown, Zoom/Center/Fullscreen buttons, Connection Style Toggle, and Add Pony button */}
       <div 
-        className="absolute top-2 right-2 sm:top-4 sm:right-4 z-20 flex flex-nowrap items-center gap-1 sm:gap-2 p-1 sm:p-1.5 rounded-2xl border backdrop-blur-md shadow-2xl theme-border-hover max-w-[calc(100vw-16px)]"
+        className="absolute top-2 right-2 sm:top-4 sm:right-4 z-20 flex flex-nowrap items-center gap-1 sm:gap-2 p-1 sm:p-1.5 rounded-2xl border shadow-2xl theme-border-hover max-w-[calc(100vw-16px)]"
         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
       >
         {/* Single Ordering Button with dropdown options (icon only) */}
@@ -1160,7 +1209,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
           {isOrderDropdownOpen && (
             <div 
-              className="absolute left-0 mt-1.5 w-40 max-w-[calc(100vw-24px)] border rounded-xl shadow-2xl backdrop-blur-xl py-1 text-xs z-50 animate-in fade-in zoom-in-95"
+              className="absolute left-0 mt-1.5 w-40 max-w-[calc(100vw-24px)] border rounded-xl shadow-2xl py-1 text-xs z-50 animate-in fade-in zoom-in-95"
               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -1329,7 +1378,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       {/* Connect Mode Banner */}
       {isConnectMode && (
         <div
-          className={`absolute top-16 left-1/2 -translate-x-1/2 z-20 text-xs px-4 py-2 rounded-full border shadow-xl backdrop-blur-md flex items-center gap-2 ${liveFlowAnimationsEnabled ? 'animate-bounce' : ''}`}
+          className={`absolute top-16 left-1/2 -translate-x-1/2 z-20 text-xs px-4 py-2 rounded-full border shadow-xl flex items-center gap-2 ${liveFlowAnimationsEnabled ? 'animate-bounce' : ''}`}
           style={{
             backgroundColor: theme.buttonColor,
             color: theme.buttonTextColor,
@@ -1382,18 +1431,11 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
         style={{ touchAction: 'none' }}
       >
         <defs>
-          <filter id="glow-filter" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feComposite in="SourceGraphic" in2="blur" operator="over" />
-          </filter>
-          
-          <filter id="node-glow" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
+          {Array.from({ length: 17 }, (_, i) => 30 + i).map((r) => (
+            <clipPath key={`clip-r-${r}`} id={`clip-r-${r}`}>
+              <circle cx="0" cy="0" r={r - 2} />
+            </clipPath>
+          ))}
 
           <marker id="arrow" viewBox="0 0 10 10" refX="28" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
             <path d="M 0 1 L 10 5 L 0 9 z" fill={theme.loveChannelColor || '#f43f5e'} />
@@ -1412,8 +1454,11 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           onMouseDown={handleCanvasBackgroundMouseDown}
         />
 
-        {/* 2. TRANSFORMED WORLD LAYER */}
-        <g transform={`translate(${transform.x}, ${transform.y}) scale(${transform.scale})`}>
+        {/* 2. TRANSFORMED WORLD LAYER (mutated imperatively for 0-re-render pan/zoom) */}
+        <g
+          ref={worldGroupRef}
+          transform={`translate(${transformRef.current.x}, ${transformRef.current.y}) scale(${transformRef.current.scale})`}
+        >
           {/* MAP BACKGROUND IMAGE - Anchored to coordinate system */}
           {theme.networkBgImage && (
             <image
@@ -1429,41 +1474,63 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           )}
 
           {/* DIRECTED LOVE FLOW SPLIT BEAMS */}
-          {flowBeamGeometries.map((b) => (
-            <g key={`flow-${b.key}`} className="pointer-events-none">
-              {connectionStyle === 'circle' ? (
-                <path
-                  d={`M ${b.fromX} ${b.fromY} A ${b.distance / 2} ${b.distance / 2} 0 0 1 ${b.toX} ${b.toY}`}
-                  fill="none"
-                  stroke={theme.loveChannelColor || '#f43f5e'}
-                  strokeWidth="3.5"
-                  strokeDasharray="6 3"
-                  strokeOpacity="0.75"
-                  filter="url(#glow-filter)"
-                  markerEnd="url(#arrow)"
-                />
-              ) : (
-                <line
-                  x1={b.fromX}
-                  y1={b.fromY}
-                  x2={b.toX}
-                  y2={b.toY}
-                  stroke={theme.loveChannelColor || '#f43f5e'}
-                  strokeWidth="3.5"
-                  strokeDasharray="6 3"
-                  strokeOpacity="0.75"
-                  filter="url(#glow-filter)"
-                  markerEnd="url(#arrow)"
-                />
-              )}
-            </g>
-          ))}
+          {flowBeamGeometries.map((b) => {
+            const beamColor = theme.loveChannelColor || '#f43f5e';
+            return (
+              <g key={`flow-${b.key}`} className="pointer-events-none">
+                {connectionStyle === 'circle' ? (
+                  <>
+                    <path
+                      d={`M ${b.fromX} ${b.fromY} A ${b.distance / 2} ${b.distance / 2} 0 0 1 ${b.toX} ${b.toY}`}
+                      fill="none"
+                      stroke={beamColor}
+                      strokeWidth="7"
+                      strokeOpacity="0.2"
+                    />
+                    <path
+                      d={`M ${b.fromX} ${b.fromY} A ${b.distance / 2} ${b.distance / 2} 0 0 1 ${b.toX} ${b.toY}`}
+                      fill="none"
+                      stroke={beamColor}
+                      strokeWidth="3"
+                      strokeDasharray="6 3"
+                      strokeOpacity="0.85"
+                      markerEnd="url(#arrow)"
+                    />
+                  </>
+                ) : (
+                  <>
+                    <line
+                      x1={b.fromX}
+                      y1={b.fromY}
+                      x2={b.toX}
+                      y2={b.toY}
+                      stroke={beamColor}
+                      strokeWidth="7"
+                      strokeOpacity="0.2"
+                    />
+                    <line
+                      x1={b.fromX}
+                      y1={b.fromY}
+                      x2={b.toX}
+                      y2={b.toY}
+                      stroke={beamColor}
+                      strokeWidth="3"
+                      strokeDasharray="6 3"
+                      strokeOpacity="0.85"
+                      markerEnd="url(#arrow)"
+                    />
+                  </>
+                )}
+              </g>
+            );
+          })}
 
-          {/* ISOLATED 30FPS ANIMATED LOVE FLOW PARTICLES (prevents full SVG tree re-renders) */}
+          {/* ISOLATED REF-DRIVEN ANIMATED LOVE FLOW PARTICLES (0 React re-renders per frame) */}
           <FlowParticlesLayer
             enabled={liveFlowAnimationsEnabled}
             beams={flowBeamGeometries}
             connectionStyle={connectionStyle}
+            particleColor={theme.loveChannelColor || '#f43f5e'}
           />
 
           {/* REGULAR WEB CONNECTIONS */}
@@ -1615,14 +1682,22 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                   />
                 )}
 
-                {/* Glow */}
+                {/* Translucent Halo Rings (replaces expensive feGaussianBlur filter) */}
                 {!isTransparentMapBorders && (
-                  <circle
-                    r={radius + 8}
-                    fill={nodeBorderColor}
-                    opacity={isSelected ? 0.45 : isApexReceiver ? 0.35 : 0.15}
-                    filter="url(#node-glow)"
-                  />
+                  <>
+                    <circle
+                      r={radius + 11}
+                      fill={nodeBorderColor}
+                      fillOpacity={isSelected ? 0.16 : isApexReceiver ? 0.12 : 0.05}
+                      className="pointer-events-none"
+                    />
+                    <circle
+                      r={radius + 6}
+                      fill={nodeBorderColor}
+                      fillOpacity={isSelected ? 0.28 : isApexReceiver ? 0.2 : 0.09}
+                      className="pointer-events-none"
+                    />
+                  </>
                 )}
 
                 {/* Equipped Custom Profile Border Ring */}
@@ -1649,23 +1724,16 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
                 {/* Avatar Icon (Image or Emoji/Emoticon) */}
                 {pony.avatarIcon && (pony.avatarIcon.startsWith('data:image') || pony.avatarIcon.startsWith('http')) ? (
-                  <>
-                    <defs>
-                      <clipPath id={`clip-${pony.id}`}>
-                        <circle cx="0" cy="0" r={radius - 2} />
-                      </clipPath>
-                    </defs>
-                    <image
-                      x={-radius + 2}
-                      y={-radius + 2}
-                      width={(radius - 2) * 2}
-                      height={(radius - 2) * 2}
-                      href={pony.avatarIcon}
-                      clipPath={`url(#clip-${pony.id})`}
-                      preserveAspectRatio="xMidYMid slice"
-                      className="select-none pointer-events-none"
-                    />
-                  </>
+                  <image
+                    x={-radius + 2}
+                    y={-radius + 2}
+                    width={(radius - 2) * 2}
+                    height={(radius - 2) * 2}
+                    href={pony.avatarIcon}
+                    clipPath={`url(#clip-r-${Math.min(46, Math.max(30, radius))})`}
+                    preserveAspectRatio="xMidYMid slice"
+                    className="select-none pointer-events-none"
+                  />
                 ) : (
                   (() => {
                     const iconStr = pony.avatarIcon || '💖';
@@ -1756,10 +1824,10 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       {/* FLOATING SELECTED PONY INSPECTOR CARD */}
       {singleSelectedPony && (
         <div 
-          className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-80 max-w-[calc(100vw-24px)] border rounded-2xl p-4 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-2 text-xs theme-border-hover overflow-hidden transition-colors"
+          className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-80 max-w-[calc(100vw-24px)] border rounded-2xl p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-2 text-xs theme-border-hover overflow-hidden transition-colors"
           style={{ 
             borderColor: theme.transparentAllBorders ? 'transparent' : (singleSelectedPony.profileBorderColor || theme.borderColor),
-            backgroundColor: singleSelectedPony.profileBgImage ? 'transparent' : theme.bgColor,
+            backgroundColor: theme.bgColor,
           }}
         >
           {singleSelectedPony.profileBgImage && (
@@ -1898,7 +1966,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       {/* RIGHT-CLICK CONTEXT MENU */}
       {contextMenu.visible && (
         <div
-          className="absolute z-50 border rounded-xl py-1.5 shadow-2xl backdrop-blur-xl text-xs w-48 animate-in fade-in zoom-in-95 duration-100"
+          className="absolute z-50 border rounded-xl py-1.5 shadow-2xl text-xs w-48 animate-in fade-in zoom-in-95 duration-100"
           style={{
             backgroundColor: theme.bgColor,
             borderColor: effectiveBorderColor,
@@ -2038,7 +2106,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       {/* CONNECTION CHANNEL INFO CARD */}
       {selectedConnection && (
         <div
-          className="absolute bottom-4 right-4 z-20 w-72 border rounded-xl p-4 shadow-2xl backdrop-blur-md animate-in fade-in text-xs"
+          className="absolute bottom-4 right-4 z-20 w-72 border rounded-xl p-4 shadow-2xl animate-in fade-in text-xs"
           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
         >
           <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: effectiveBorderColor }}>
@@ -2095,7 +2163,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       {/* IN-APP CONFIRMATION MODAL FOR DELETING PONY */}
       {ponyPendingDelete && (
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 animate-in fade-in"
           onClick={() => setPonyPendingDelete(null)}
         >
           <div 

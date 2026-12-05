@@ -146,7 +146,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 select-none">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200 select-none">
       <div 
         className="relative w-full max-w-md border rounded-2xl shadow-2xl flex flex-col overflow-hidden theme-border-hover"
         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}

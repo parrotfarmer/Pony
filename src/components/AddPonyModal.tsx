@@ -130,7 +130,7 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 py-8 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 py-8 bg-black/85 animate-in fade-in duration-200 overflow-y-auto">
       <div 
         className="relative w-full max-w-lg max-h-[85vh] border rounded-2xl shadow-2xl flex flex-col my-auto overflow-hidden theme-border-hover"
         style={{ borderColor: effectiveBorderColor, backgroundColor: theme.bgColor, color: theme.textColor }}

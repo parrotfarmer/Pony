@@ -215,7 +215,7 @@ const DeleteAccountSection: React.FC<{ onDeleted?: () => void }> = ({ onDeleted 
 
       {/* Popup 1 */}
       {deleteStep === 1 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
           <div
             className="w-full max-w-sm border rounded-2xl p-5 space-y-4 shadow-2xl"
             style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
@@ -247,7 +247,7 @@ const DeleteAccountSection: React.FC<{ onDeleted?: () => void }> = ({ onDeleted 
 
       {/* Popup 2 */}
       {deleteStep === 2 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
           <div
             className="w-full max-w-sm border rounded-2xl p-5 space-y-4 shadow-2xl"
             style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
@@ -279,7 +279,7 @@ const DeleteAccountSection: React.FC<{ onDeleted?: () => void }> = ({ onDeleted 
 
       {/* Popup 3 */}
       {deleteStep === 3 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
           <div
             className="w-full max-w-sm border rounded-2xl p-5 space-y-4 shadow-2xl"
             style={{ backgroundColor: theme.bgColor, color: theme.textColor, borderColor: effectiveBorderColor }}
@@ -786,7 +786,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : (theme.borderColor || '#a855f7');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/85 animate-in fade-in duration-200">
       <div 
         className="relative w-full max-w-lg border rounded-2xl shadow-2xl flex flex-col overflow-hidden"
         style={{

@@ -145,7 +145,7 @@ export const ReservoirAccounting: React.FC<ReservoirAccountingProps> = ({
 
   return (
     <div 
-      className="border rounded-2xl p-5 shadow-2xl backdrop-blur-md space-y-6 theme-border-hover"
+      className="border rounded-2xl p-5 shadow-2xl space-y-6 theme-border-hover"
       style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
     >
       {/* Title */}

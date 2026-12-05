@@ -32,7 +32,7 @@ export const OwnedPoniesModal: React.FC<OwnedPoniesModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
@@ -132,7 +132,7 @@ export const OwnedPoniesModal: React.FC<OwnedPoniesModalProps> = ({
 
         {/* Confirmation Modal 1 */}
         {deletingPony && confirmStep === 1 && (
-          <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/80">
             <div
               className="w-full max-w-sm border rounded-2xl p-5 shadow-2xl space-y-4"
               style={{
@@ -170,7 +170,7 @@ export const OwnedPoniesModal: React.FC<OwnedPoniesModalProps> = ({
 
         {/* Confirmation Modal 2 */}
         {deletingPony && confirmStep === 2 && (
-          <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-black/80">
             <div
               className="w-full max-w-sm border rounded-2xl p-5 shadow-2xl space-y-4"
               style={{

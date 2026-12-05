@@ -121,7 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header 
-      className="sticky top-0 z-40 w-full backdrop-blur-xl border-b py-1.5 sm:py-2.5 shadow-xl"
+      className="sticky top-0 z-40 w-full border-b py-1.5 sm:py-2.5 shadow-xl"
       style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
     >
       <div className="max-w-7xl w-full mx-auto px-2 sm:px-4 lg:px-6 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2.5">
@@ -157,7 +157,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Autocomplete Dropdown */}
             {isSearchFocused && searchQuery.trim() && (
               <div 
-                className="absolute top-full left-0 mt-2 w-64 sm:w-72 md:w-80 max-w-[90vw] border rounded-xl shadow-2xl overflow-hidden z-50 backdrop-blur-md max-h-80 overflow-y-auto theme-border-hover"
+                className="absolute top-full left-0 mt-2 w-64 sm:w-72 md:w-80 max-w-[90vw] border rounded-xl shadow-2xl overflow-hidden z-50 max-h-80 overflow-y-auto theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               >
                 <div 
@@ -276,7 +276,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             {/* Settings Popover Dropdown */}
             {isSettingsOpen && (
               <div 
-                className="absolute right-0 mt-2 w-52 border rounded-xl shadow-2xl p-1.5 z-50 backdrop-blur-xl text-xs space-y-0.5 animate-in fade-in zoom-in-95 duration-100 theme-border-hover"
+                className="absolute right-0 mt-2 w-52 border rounded-xl shadow-2xl p-1.5 z-50 text-xs space-y-0.5 animate-in fade-in zoom-in-95 duration-100 theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               >
                 <div 

@@ -10,7 +10,7 @@ interface PonyAvatarProps {
   showBorder?: boolean;
 }
 
-export const PonyAvatar: React.FC<PonyAvatarProps> = ({ 
+export const PonyAvatar: React.FC<PonyAvatarProps> = React.memo(({ 
   pony, 
   theme, 
   size = 'md', 
@@ -95,7 +95,7 @@ export const PonyAvatar: React.FC<PonyAvatarProps> = ({
       style={getCustomStyle()}
     >
       {isImageAvatar ? (
-        <img src={pony.avatarIcon} alt={pony.name} className="w-full h-full object-cover" />
+        <img src={pony.avatarIcon} alt={pony.name} decoding="async" className="w-full h-full object-cover" />
       ) : (
         <span
           className={`leading-none select-none text-center whitespace-nowrap font-bold ${isMultiChar ? emoticonSizeMap[size] : ''}`}
@@ -106,4 +106,4 @@ export const PonyAvatar: React.FC<PonyAvatarProps> = ({
       )}
     </div>
   );
-};
+});

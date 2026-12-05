@@ -224,7 +224,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-xl animate-in fade-in duration-300"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300"
       style={{
         backgroundColor: theme.bgColor,
         ...(adminSettings.websiteBgImage

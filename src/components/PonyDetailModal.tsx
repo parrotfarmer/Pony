@@ -510,7 +510,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : profileTheme.borderColor;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
       <div 
         className="relative w-full max-w-4xl max-h-[92vh] border rounded-2xl shadow-2xl flex flex-col overflow-hidden theme-border-hover transition-colors"
         style={{ 
@@ -532,9 +532,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
         
         {/* Profile Header */}
         <div 
-          className="relative z-10 flex items-start sm:items-center justify-between gap-2 sm:gap-3 px-3.5 py-3.5 sm:px-6 sm:py-5 border-b backdrop-blur-md"
+          className="relative z-10 flex items-start sm:items-center justify-between gap-2 sm:gap-3 px-3.5 py-3.5 sm:px-6 sm:py-5 border-b"
           style={{
-            backgroundColor: profileTheme.bgImage ? 'transparent' : theme.bgColor,
+            backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
             borderColor: effectiveBorderColor,
           }}
         >
@@ -765,9 +765,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             </div>
           )}
           <div 
-            className="w-full p-4 rounded-xl border space-y-4 theme-border-hover backdrop-blur-sm"
+            className="w-full p-4 rounded-xl border space-y-4 theme-border-hover"
             style={{
-              backgroundColor: profileTheme.bgImage ? 'transparent' : theme.bgColor,
+              backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
               borderColor: effectiveBorderColor,
             }}
           >
@@ -1147,7 +1147,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   />
                   {isSearchFocused && ponySearchQuery.trim().length > 0 && (
                     <div 
-                      className="absolute left-0 right-0 bottom-full mb-1 max-h-40 overflow-y-auto border rounded-xl shadow-xl z-10 p-1 space-y-1 backdrop-blur-md theme-border-hover"
+                      className="absolute left-0 right-0 bottom-full mb-1 max-h-40 overflow-y-auto border rounded-xl shadow-xl z-10 p-1 space-y-1 theme-border-hover"
                       style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                     >
                       {connectablePonies.length === 0 ? (
@@ -1217,9 +1217,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             if (isPonyOwner || isAdmin) {
               return (
                 <div 
-                  className="w-full p-4 rounded-xl border space-y-4 theme-border-hover backdrop-blur-sm"
+                  className="w-full p-4 rounded-xl border space-y-4 theme-border-hover"
                   style={{
-                    backgroundColor: profileTheme.bgImage ? 'transparent' : theme.bgColor,
+                    backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
                     borderColor: effectiveBorderColor,
                   }}
                 >
@@ -1349,9 +1349,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             if (isSecretPermissionGranted) {
               return (
                 <div 
-                  className="w-full p-4 rounded-xl border space-y-4 theme-border-hover backdrop-blur-sm"
+                  className="w-full p-4 rounded-xl border space-y-4 theme-border-hover"
                   style={{
-                    backgroundColor: profileTheme.bgImage ? 'transparent' : theme.bgColor,
+                    backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
                     borderColor: effectiveBorderColor,
                   }}
                 >
@@ -1614,7 +1614,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
       {/* 2-Step Gift Confirmation Popup Modal */}
       {isGiftModalOpen && (
-        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
           <div 
             className="relative w-full max-w-sm border rounded-2xl shadow-2xl overflow-hidden p-6 space-y-4 theme-border-hover"
             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}

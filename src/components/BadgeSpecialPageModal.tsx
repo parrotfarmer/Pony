@@ -221,7 +221,7 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/90 backdrop-blur-xl animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/90 animate-in fade-in duration-300">
       <div 
         className="relative w-full max-w-5xl max-h-[92vh] sm:max-h-[90vh] border rounded-3xl shadow-2xl flex flex-col overflow-hidden theme-border-hover"
         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}

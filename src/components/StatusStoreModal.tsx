@@ -286,7 +286,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 animate-in fade-in duration-200">
       <div 
         className="relative w-full max-w-lg border rounded-2xl shadow-2xl flex flex-col overflow-hidden theme-border-hover"
         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -768,7 +768,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
 
       {/* Purchase Confirmation Overlay */}
       {confirmingPurchase && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/75 animate-in fade-in duration-200">
           <div
             className="border rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-4"
             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}

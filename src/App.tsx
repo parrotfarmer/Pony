@@ -306,23 +306,64 @@ export default function App() {
 
   const livePulseTick = 0;
 
-  // Debounced LocalStorage Sync for ponies (prevents blocking UI on rapid slider/drag/tick updates)
+  // Debounced & idle-scheduled LocalStorage Sync for ponies (avoids main-thread stalls on accrual ticks/drags)
   const latestPoniesRef = useRef(ponies);
   latestPoniesRef.current = ponies;
+  const lastStorageSavedPoniesRef = useRef<PonyNode[] | null>(null);
+  const lastStorageStructuralSigRef = useRef<string>('');
+  const lastStorageLoveTotalRef = useRef<number>(0);
 
   useEffect(() => {
-    const timeoutId = setTimeout(() => {
+    let structuralSig = '';
+    let loveSum = 0;
+    for (let i = 0; i < ponies.length; i++) {
+      const p = ponies[i];
+      structuralSig += `${p.id}:${p.name}:${p.species}:${p.element}:${p.location}:${p.color}:${p.status}:${Math.round(p.x)}:${Math.round(p.y)}:${p.treatsReceived || 0}:${p.totalLoveSpent || 0}:${p.totalLoveGiven || 0}:${p.ownerId || ''}:${p.purchasedBadges?.length || 0}:${p.acceptedBadges?.length || 0}:${p.avatarIcon?.length || 0}:${p.profileBgImage?.length || 0}:${p.backstory?.length || 0}:${p.notes?.length || 0}:${p.updatedAt || ''};`;
+      loveSum += (p.totalOverallLove || 0) + (p.currentLoveTotal || 0);
+    }
+
+    const isStructuralChange = structuralSig !== lastStorageStructuralSigRef.current;
+    const loveDelta = Math.abs(loveSum - lastStorageLoveTotalRef.current);
+    // Skip expensive multi-MB JSON.stringify during tiny background accrual ticks unless >= 1 love accrued or structure changed
+    if (!isStructuralChange && loveDelta < 1 && lastStorageSavedPoniesRef.current !== null) {
+      return;
+    }
+
+    let cancelled = false;
+    let idleHandle: number | null = null;
+    const writeToStorage = () => {
+      if (cancelled) return;
       try {
-        localStorage.setItem(STORAGE_KEY_PONIES, JSON.stringify(ponies));
+        localStorage.setItem(STORAGE_KEY_PONIES, JSON.stringify(latestPoniesRef.current));
+        lastStorageSavedPoniesRef.current = latestPoniesRef.current;
+        lastStorageStructuralSigRef.current = structuralSig;
+        lastStorageLoveTotalRef.current = loveSum;
       } catch (e) {}
-    }, 600);
-    return () => clearTimeout(timeoutId);
+    };
+
+    const timeoutId = setTimeout(() => {
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        idleHandle = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(writeToStorage, { timeout: 2000 });
+      } else {
+        writeToStorage();
+      }
+    }, isStructuralChange ? 1000 : 2500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+      if (idleHandle !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        (window as unknown as { cancelIdleCallback: (id: number) => void }).cancelIdleCallback(idleHandle);
+      }
+    };
   }, [ponies]);
 
   useEffect(() => {
     const flushPoniesToStorage = () => {
+      if (lastStorageSavedPoniesRef.current === latestPoniesRef.current) return;
       try {
         localStorage.setItem(STORAGE_KEY_PONIES, JSON.stringify(latestPoniesRef.current));
+        lastStorageSavedPoniesRef.current = latestPoniesRef.current;
       } catch (e) {}
     };
     window.addEventListener('pagehide', flushPoniesToStorage);
@@ -583,7 +624,7 @@ export default function App() {
       runTimeBasedAccrual('throttled');
     };
 
-    const intervalId = setInterval(tickIfVisible, 15000);
+    const intervalId = setInterval(tickIfVisible, 60000);
     const handleVisibilityChange = () => {
       if (!document.hidden) {
         runTimeBasedAccrual('immediate');
@@ -1820,19 +1861,17 @@ export default function App() {
 
   // Keep server registered ponies directory, connected IDs, and theme fresh for the Pony Friends bookmarklet
   const lastSyncedDirectorySigRef = useRef('');
+  const syncPoniesBackoffUntilRef = useRef(0);
   useEffect(() => {
     if (!user || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
-    const summary = ponies.map((p) => ({
-      id: p.id,
-      name: p.name,
-      species: p.species,
-      element: p.element,
-      avatarIcon: p.avatarIcon && !p.avatarIcon.startsWith('data:image') ? p.avatarIcon : '💖',
-      ownerName: p.ownerName || '',
-    }));
-    const userOwnedPonies = ponies.filter((p) => p.ownerId === user.uid);
-    const userOwnedIds = new Set(userOwnedPonies.map((p) => p.id));
+    if (Date.now() < syncPoniesBackoffUntilRef.current) return;
+
+    const userOwnedIds = new Set<string>();
+    for (let i = 0; i < ponies.length; i++) {
+      if (ponies[i].ownerId === user.uid) userOwnedIds.add(ponies[i].id);
+    }
     if (currentUserPony) userOwnedIds.add(currentUserPony.id);
+
     const connectedPonyIds = Array.from(
       new Set(
         connections
@@ -1868,7 +1907,7 @@ export default function App() {
     });
     const sig = [
       user.uid,
-      summary.map((p) => `${p.id}:${p.name}`).join('|'),
+      ponies.map((p) => `${p.id}:${p.name}:${p.species}:${p.element}:${p.ownerName || ''}`).join('|'),
       connectedPonyIds.join(','),
       JSON.stringify(scopedDailyGifts),
       JSON.stringify(syncTheme),
@@ -1878,6 +1917,14 @@ export default function App() {
     const timer = setTimeout(() => {
       void (async () => {
         try {
+          const summary = ponies.map((p) => ({
+            id: p.id,
+            name: p.name,
+            species: p.species,
+            element: p.element,
+            avatarIcon: p.avatarIcon && !p.avatarIcon.startsWith('data:image') ? p.avatarIcon : '💖',
+            ownerName: p.ownerName || '',
+          }));
           const idToken = await user.getIdToken();
           const res = await fetch('/api/sync-ponies', {
             method: 'POST',
@@ -1893,14 +1940,18 @@ export default function App() {
               theme: syncTheme,
             }),
           });
-          if (res.ok) {
+          const contentType = res.headers.get('content-type') || '';
+          if (res.ok && contentType.includes('application/json')) {
             lastSyncedDirectorySigRef.current = sig;
+          } else {
+            // Avoid hammering /api/sync-ponies on static hosting (GitHub Pages) where no Express server runs
+            syncPoniesBackoffUntilRef.current = Date.now() + 300_000;
           }
         } catch {
-          // Silently ignore sync errors
+          syncPoniesBackoffUntilRef.current = Date.now() + 300_000;
         }
       })();
-    }, 600);
+    }, 800);
 
     return () => clearTimeout(timer);
   }, [user, isFirestorePoniesReady, isFirestoreConnsReady, ponies, connections, currentUserPony, dailyFreeGifts, theme]);
@@ -1922,6 +1973,8 @@ export default function App() {
 
     let cancelled = false;
     let inFlight = false;
+    let pollTimerId: ReturnType<typeof setTimeout> | null = null;
+    let consecutiveServerMisses = 0;
     const processedKey = `pony_friends_processed_${user.uid}`;
 
     const readProcessedSet = (): Set<string> => {
@@ -1946,15 +1999,34 @@ export default function App() {
       }
     };
 
+    const scheduleNextPoll = (delayMs: number) => {
+      if (cancelled) return;
+      if (pollTimerId) clearTimeout(pollTimerId);
+      pollTimerId = setTimeout(() => {
+        if (typeof document === 'undefined' || !document.hidden) {
+          void syncPendingFriends();
+        } else {
+          scheduleNextPoll(delayMs);
+        }
+      }, delayMs);
+    };
+
     const syncPendingFriends = async () => {
       if (cancelled || inFlight) return;
       inFlight = true;
+      let serverResponded = false;
       try {
         const idToken = await user.getIdToken();
         const res = await fetch('/api/pony-friends/pending', {
           headers: { Authorization: `Bearer ${idToken}` },
         });
-        if (!res.ok || cancelled) return;
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json') || cancelled) {
+          consecutiveServerMisses += 1;
+          return;
+        }
+        serverResponded = true;
+        consecutiveServerMisses = 0;
 
         const data = (await res.json()) as {
           events?: Array<{
@@ -2127,24 +2199,29 @@ export default function App() {
           }).catch(() => {});
         }
       } catch {
-        // Silently ignore transient polling failures
+        consecutiveServerMisses += 1;
       } finally {
         inFlight = false;
+        if (!cancelled) {
+          if (serverResponded) {
+            scheduleNextPoll(5000);
+          } else if (consecutiveServerMisses < 2) {
+            scheduleNextPoll(30000);
+          }
+          // If 2+ consecutive 404/non-JSON misses (e.g. GitHub Pages static build), pause interval polling until focus/visibility
+        }
       }
     };
 
     void syncPendingFriends();
-    const intervalId = setInterval(() => {
-      if (typeof document === 'undefined' || !document.hidden) {
-        void syncPendingFriends();
-      }
-    }, 5000);
 
     const handleFocus = () => {
+      if (pollTimerId) clearTimeout(pollTimerId);
       void syncPendingFriends();
     };
     const handleVisibility = () => {
       if (!document.hidden) {
+        if (pollTimerId) clearTimeout(pollTimerId);
         void syncPendingFriends();
       }
     };
@@ -2154,7 +2231,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
-      clearInterval(intervalId);
+      if (pollTimerId) clearTimeout(pollTimerId);
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
@@ -2320,21 +2397,21 @@ export default function App() {
         hasBelowFoldSections
           ? 'min-h-[100dvh] sm:min-h-screen overflow-x-hidden'
           : 'h-[100dvh] overflow-hidden sm:h-auto sm:min-h-screen sm:overflow-visible'
-      } flex flex-col selection:bg-pink-500 selection:text-white`}
+      } relative flex flex-col selection:bg-pink-500 selection:text-white`}
       style={{
         backgroundColor: theme.bgColor,
         color: theme.textColor,
-        ...(adminSettings.websiteBgImage
-          ? {
-              backgroundImage: `url("${adminSettings.websiteBgImage.replace(/["\\\n\r]/g, '')}")`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-              backgroundAttachment: 'fixed',
-              backgroundRepeat: 'no-repeat',
-            }
-          : {}),
       }}
     >
+      {adminSettings.websiteBgImage && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat"
+          style={{
+            backgroundImage: `url("${adminSettings.websiteBgImage.replace(/["\\\n\r]/g, '')}")`,
+          }}
+        />
+      )}
       {/* 1. App Bar with Live Search & Single Settings Button (Contains Add Pony, Numbers, Statuses, Import/Export) */}
       <Navbar
         searchQuery={searchQuery}
@@ -2376,7 +2453,7 @@ export default function App() {
       />
 
       {/* Main Content Area */}
-      <main className="flex-1 flex flex-col max-w-7xl w-full mx-auto p-0 sm:p-4 lg:p-6 sm:space-y-6 min-w-0 min-h-0">
+      <main className="relative z-[1] flex-1 flex flex-col max-w-7xl w-full mx-auto p-0 sm:p-4 lg:p-6 sm:space-y-6 min-w-0 min-h-0">
 
         {/* 2. Interactive Network Web Canvas */}
         <section
@@ -2426,26 +2503,6 @@ export default function App() {
           />
         </section>
 
-        {/* Rankings Modal */}
-        {isRankingsModalOpen && (
-          <Suspense fallback={null}>
-            <RankingsModal
-              isOpen={isRankingsModalOpen}
-              onClose={() => setIsRankingsModalOpen(false)}
-              ponies={ponies}
-              connections={connections}
-              statuses={statuses}
-              targetDate={targetDate}
-              livePulseTick={livePulseTick}
-              onNavigateToPony={(id) => {
-                setSelectedPonyId(id);
-                setFullDetailPonyId(id);
-                setIsRankingsModalOpen(false);
-              }}
-            />
-          </Suspense>
-        )}
-
         {/* 4. Accounting: Admin or Unlocked Badge Overview of Network & Reservoir Totals */}
         {(isAdmin || hasMagicAndAccountingAccess(currentUserPony, statuses, isAdmin)) && (
           <section className="px-2 pb-4 sm:px-0 sm:pb-0">
@@ -2470,7 +2527,7 @@ export default function App() {
         {/* 7. Clean Harvester Ledger (Admin Only) */}
         {isAdmin && (
           <section 
-            className="border rounded-2xl p-4 sm:p-5 mx-2 mb-4 sm:mx-0 sm:mb-0 shadow-xl backdrop-blur-md theme-border-hover"
+            className="border rounded-2xl p-4 sm:p-5 mx-2 mb-4 sm:mx-0 sm:mb-0 shadow-xl theme-border-hover"
             style={{
               backgroundColor: theme.bgColor,
               borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
@@ -3168,7 +3225,7 @@ export default function App() {
       {/* Banned Account Notice Banner */}
       {bannedNotice && (
         <div
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] border-2 border-red-500/60 bg-red-950/95 text-red-100 shadow-2xl rounded-2xl px-5 py-3 flex items-center gap-4 backdrop-blur-md"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] border-2 border-red-500/60 bg-red-950/95 text-red-100 shadow-2xl rounded-2xl px-5 py-3 flex items-center gap-4"
         >
           <span className="text-xs font-bold">{bannedNotice}</span>
           <button
@@ -3184,7 +3241,7 @@ export default function App() {
       {/* Floating Non-Admin Simulation Exit Banner */}
       {isSimulatingNonAdmin && (
         <div
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] border-2 shadow-2xl rounded-2xl px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-4 duration-300 backdrop-blur-md"
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[200] border-2 shadow-2xl rounded-2xl px-5 py-3 flex items-center gap-4 animate-in slide-in-from-bottom-4 duration-300"
           style={{
             backgroundColor: theme.bgColor,
             borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
@@ -3281,6 +3338,26 @@ export default function App() {
         onClose={() => setIsTermsOfServiceOpen(false)}
         onOpenPrivacyPolicy={() => setIsPrivacyPolicyOpen(true)}
       />
+
+      {/* Rankings Modal */}
+      {isRankingsModalOpen && (
+        <Suspense fallback={null}>
+          <RankingsModal
+            isOpen={isRankingsModalOpen}
+            onClose={() => setIsRankingsModalOpen(false)}
+            ponies={ponies}
+            connections={connections}
+            statuses={statuses}
+            targetDate={targetDate}
+            livePulseTick={livePulseTick}
+            onNavigateToPony={(id) => {
+              setSelectedPonyId(id);
+              setFullDetailPonyId(id);
+              setIsRankingsModalOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Privacy Policy Modal */}
       <PrivacyPolicyModal
