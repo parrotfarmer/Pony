@@ -20,7 +20,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   connections,
   currentUserPony,
 }) => {
-  const { theme, dailyFreeGifts } = useSettings();
+  const { theme } = useSettings();
   const { user } = useAuth();
   const [syncToken, setSyncToken] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -92,20 +92,6 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
   const effectiveBorderHoverColor = theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor;
 
-  const scopedDailyFreeGifts = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const [k, v] of Object.entries(dailyFreeGifts || {})) {
-      if (typeof v === 'string' && v) {
-        map[k] = v;
-        if (k.includes('__')) {
-          const targetId = k.split('__')[1];
-          if (targetId) map[targetId] = v;
-        }
-      }
-    }
-    return map;
-  }, [dailyFreeGifts]);
-
   const bookmarkletHref = useMemo(() => {
     return buildPonyFriendsBookmarklet({
       appOrigin,
@@ -113,7 +99,6 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
       sourcePonyId: effectiveSourcePonyId,
       registeredPonies: ponies.map((p) => ({ id: p.id, name: p.name })),
       connectedPonyIds,
-      dailyFreeGifts: scopedDailyFreeGifts,
       theme: {
         bgColor: theme.bgColor,
         textColor: theme.textColor,
@@ -131,7 +116,6 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     effectiveSourcePonyId,
     ponies,
     connectedPonyIds,
-    scopedDailyFreeGifts,
     theme.bgColor,
     theme.textColor,
     effectiveBorderColor,
