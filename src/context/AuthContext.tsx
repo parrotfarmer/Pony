@@ -16,6 +16,7 @@ import {
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import { UserProfile, UserRole } from '../types/auth';
+import { hasBackendSyncServer } from '../utils/apiEnv';
 
 const PROFILE_CACHE_PREFIX = 'pony_user_profile_cache_v1_';
 const PROFILE_CACHE_TTL_MS = 60 * 60 * 1000; // 60 minutes
@@ -94,6 +95,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const notifyServerPurgeUser = async (targetUid: string, banRefreshOnly = false) => {
+    if (!hasBackendSyncServer()) return;
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) return;

@@ -4,6 +4,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { PonyNode, WebConnection } from '../types/pony';
 import { buildPonyFriendsBookmarklet } from '../utils/ponyFriendsBookmarklet';
+import { hasBackendSyncServer } from '../utils/apiEnv';
 
 interface DownloadsModalProps {
   isOpen: boolean;
@@ -53,7 +54,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   }, [connections, currentUserPony, userOwnedPonies]);
 
   useEffect(() => {
-    if (!isOpen || !user) {
+    if (!isOpen || !user || !hasBackendSyncServer()) {
       if (!user) setSyncToken('');
       return;
     }

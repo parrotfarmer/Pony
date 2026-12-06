@@ -25,6 +25,7 @@ import {
   reconcilePoniesAccrual
 } from './utils/calculations';
 import { resizeImageToMax } from './utils/imageUtils';
+import { hasBackendSyncServer } from './utils/apiEnv';
 import { Navbar } from './components/Navbar';
 import { NetworkWeb } from './components/NetworkWeb';
 import { PonyDetailModal } from './components/PonyDetailModal';
@@ -1863,6 +1864,7 @@ export default function App() {
   const lastSyncedDirectorySigRef = useRef('');
   const syncPoniesBackoffUntilRef = useRef(0);
   useEffect(() => {
+    if (!hasBackendSyncServer()) return;
     if (!user || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
     if (Date.now() < syncPoniesBackoffUntilRef.current) return;
 
@@ -1969,6 +1971,7 @@ export default function App() {
   recordDailyFreeGiftRef.current = recordDailyFreeGift;
 
   useEffect(() => {
+    if (!hasBackendSyncServer()) return;
     if (!user || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
 
     let cancelled = false;
