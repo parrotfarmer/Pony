@@ -261,8 +261,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="sm:col-span-2">
-                <label className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Status Name</label>
+                <label htmlFor="new-status-name" className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Status Name</label>
                 <input
+                  id="new-status-name"
+                  name="statusName"
                   type="text"
                   required
                   placeholder="e.g. Super Love Bloom"
@@ -274,8 +276,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
               </div>
 
               <div>
-                <label className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Multiplier (x)</label>
+                <label htmlFor="new-status-multiplier" className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Multiplier (x)</label>
                 <input
+                  id="new-status-multiplier"
+                  name="multiplier"
                   type="number"
                   step="0.05"
                   min="0"
@@ -289,8 +293,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
               </div>
 
               <div>
-                <label className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Price (Love)</label>
+                <label htmlFor="new-status-price" className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Price (Love)</label>
                 <input
+                  id="new-status-price"
+                  name="price"
                   type="number"
                   min="0"
                   step="50"
@@ -304,7 +310,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <div>
-                <label className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Badge Color & Icon</label>
+                <label htmlFor="new-status-badge-icon" className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Badge Color & Icon</label>
                 <div className="flex items-center gap-2">
                   {COLOR_OPTIONS.map((c) => (
                     <button
@@ -318,6 +324,8 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                     />
                   ))}
                   <input
+                    id="new-status-badge-icon"
+                    name="badgeIcon"
                     type="text"
                     maxLength={3}
                     value={isImageIcon(newBadgeIcon) ? '🖼️' : newBadgeIcon}
@@ -328,8 +336,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                     title="Badge Icon Emoji"
                     disabled={isImageIcon(newBadgeIcon)}
                   />
-                  <label className="cursor-pointer">
+                  <label htmlFor="new-status-badge-upload" className="cursor-pointer">
                     <input
+                      id="new-status-badge-upload"
+                      name="badgeUpload"
                       type="file"
                       accept="image/*"
                       className="hidden"
@@ -365,8 +375,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                 </div>
               </div>
 
-              <label className="flex items-center gap-1.5 cursor-pointer text-[11px] pt-1" style={{ color: theme.textColor }}>
+              <label htmlFor="new-status-magic-accounting" className="flex items-center gap-1.5 cursor-pointer text-[11px] pt-1" style={{ color: theme.textColor }}>
                 <input
+                  id="new-status-magic-accounting"
+                  name="allowMagicAndAccounting"
                   type="checkbox"
                   checked={newAllowMagicAndAccounting}
                   onChange={(e) => setNewAllowMagicAndAccounting(e.target.checked)}
@@ -418,6 +430,8 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         )}
                       </div>
                       <input
+                        id={`status-icon-${status.id}`}
+                        name={`status-icon-${status.id}`}
                         type="text"
                         value={isImageIcon(status.badgeIcon) ? '🖼️' : status.badgeIcon || '⭐'}
                         onChange={(e) =>
@@ -427,10 +441,13 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         className="w-10 border rounded text-center text-xs p-1"
                         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                         title="Badge Icon (Emoji or Image URL)"
+                        aria-label={`Badge icon for ${status.name}`}
                         disabled={isImageIcon(status.badgeIcon)}
                       />
-                      <label className="cursor-pointer">
+                      <label htmlFor={`status-file-${status.id}`} className="cursor-pointer">
                         <input
+                          id={`status-file-${status.id}`}
+                          name={`status-file-${status.id}`}
                           type="file"
                           accept="image/*"
                           className="hidden"
@@ -464,6 +481,8 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         </button>
                       )}
                       <input
+                        id={`status-name-${status.id}`}
+                        name={`status-name-${status.id}`}
                         type="text"
                         value={status.name}
                         onChange={(e) =>
@@ -472,12 +491,15 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         onBlur={flushPendingCommits}
                         className="bg-transparent font-bold border-b border-transparent focus:outline-none flex-1"
                         style={{ color: theme.textColor }}
+                        aria-label={`Status name for ${status.name}`}
                       />
                     </div>
 
                     <div className="flex items-center gap-2.5 flex-wrap">
-                      <label className="flex items-center gap-1 cursor-pointer text-[10px]" style={{ color: theme.textColor }}>
+                      <label htmlFor={`status-magic-${status.id}`} className="flex items-center gap-1 cursor-pointer text-[10px]" style={{ color: theme.textColor }}>
                         <input
+                          id={`status-magic-${status.id}`}
+                          name={`status-magic-${status.id}`}
                           type="checkbox"
                           checked={!!status.allowMagicAndAccounting}
                           onChange={(e) => handleUpdate(status.id, { allowMagicAndAccounting: e.target.checked }, true)}
@@ -488,8 +510,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                       </label>
 
                       <div className="flex items-center gap-1">
-                        <span className="opacity-70" style={{ color: theme.textColor }}>Mult:</span>
+                        <label htmlFor={`status-mult-${status.id}`} className="opacity-70" style={{ color: theme.textColor }}>Mult:</label>
                         <input
+                          id={`status-mult-${status.id}`}
+                          name={`status-mult-${status.id}`}
                           type="number"
                           step="0.05"
                           min="0"
@@ -508,8 +532,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1">
-                        <span className="opacity-70" style={{ color: theme.textColor }}>Price:</span>
+                        <label htmlFor={`status-price-${status.id}`} className="opacity-70" style={{ color: theme.textColor }}>Price:</label>
                         <input
+                          id={`status-price-${status.id}`}
+                          name={`status-price-${status.id}`}
                           type="number"
                           step="25"
                           min="0"
@@ -575,8 +601,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div className="sm:col-span-2">
-                    <label className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Border Name</label>
+                    <label htmlFor="new-border-name" className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Border Name</label>
                     <input
+                      id="new-border-name"
+                      name="borderName"
                       type="text"
                       required
                       placeholder="e.g. Celestial Starlight"
@@ -588,8 +616,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Price (Love)</label>
+                    <label htmlFor="new-border-price" className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Price (Love)</label>
                     <input
+                      id="new-border-price"
+                      name="borderPrice"
                       type="number"
                       min="0"
                       step="50"
@@ -601,9 +631,11 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Icon (Emoji / Img)</label>
+                    <label htmlFor="new-border-icon" className="block mb-1 opacity-70" style={{ color: theme.textColor }}>Icon (Emoji / Img)</label>
                     <div className="flex items-center gap-1.5">
                       <input
+                        id="new-border-icon"
+                        name="borderIcon"
                         type="text"
                         value={isImageIcon(newBorderIcon) ? '🖼️' : newBorderIcon}
                         disabled={isImageIcon(newBorderIcon)}
@@ -611,8 +643,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         className="w-full border rounded-lg px-2 py-1.5 text-center font-bold focus:outline-none"
                         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                       />
-                      <label className="cursor-pointer shrink-0">
+                      <label htmlFor="new-border-upload-file" className="cursor-pointer shrink-0">
                         <input
+                          id="new-border-upload-file"
+                          name="borderUploadFile"
                           type="file"
                           accept="image/*"
                           className="hidden"
@@ -642,8 +676,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
 
                 <div className="flex items-center justify-between gap-3 pt-1">
                   <div className="flex items-center gap-2">
-                    <label className="opacity-70" style={{ color: theme.textColor }}>Glow Color:</label>
+                    <label htmlFor="new-border-color" className="opacity-70" style={{ color: theme.textColor }}>Glow Color:</label>
                     <input
+                      id="new-border-color"
+                      name="borderColor"
                       type="color"
                       value={newBorderColor}
                       onChange={(e) => setNewBorderColor(e.target.value)}
@@ -694,8 +730,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
 
                       <div className="flex items-center gap-3 shrink-0">
                         <div className="flex items-center gap-1">
-                          <span className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Price:</span>
+                          <label htmlFor={`border-price-${b.id}`} className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Price:</label>
                           <input
+                            id={`border-price-${b.id}`}
+                            name={`border-price-${b.id}`}
                             type="number"
                             step="50"
                             min="0"

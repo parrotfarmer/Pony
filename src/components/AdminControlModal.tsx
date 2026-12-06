@@ -278,6 +278,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
               <div className="flex items-center gap-2">
                 <input
                   id="admin-website-bg-url"
+                  name="websiteBgUrl"
                   type="text"
                   placeholder="https://example.com/website-background.jpg"
                   value={websiteBgInput}
@@ -305,6 +306,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               <div className="flex flex-wrap items-center gap-2 pt-0.5">
                 <label
+                  htmlFor="admin-website-bg-file"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold border transition-all hover:opacity-85 cursor-pointer"
                   style={{
                     backgroundColor: theme.bgColor,
@@ -315,6 +317,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <Upload className="w-3.5 h-3.5" />
                   <span>Upload Image File</span>
                   <input
+                    id="admin-website-bg-file"
+                    name="websiteBgFile"
                     type="file"
                     accept="image/*"
                     className="hidden"
@@ -377,6 +381,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
             <div className="space-y-2.5">
               {/* Profile Icon Image Upload Lock */}
               <label
+                htmlFor="admin-allow-avatar-upload"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -385,6 +390,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Enable & show custom image upload for pony profile icons (when off, emoticons/emojis are used)</span>
                 </div>
                 <input
+                  id="admin-allow-avatar-upload"
+                  name="allowAvatarImageUpload"
                   type="checkbox"
                   checked={adminSettings.allowAvatarImageUpload}
                   onChange={(e) => updateAdminSettings({ allowAvatarImageUpload: e.target.checked })}
@@ -395,6 +402,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* My Ponies Sort Filter Lock */}
               <label
+                htmlFor="admin-allow-my-ponies-sort"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -403,6 +411,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Show and enable the custom &quot;My Ponies&quot; filter option in the network map layout menu</span>
                 </div>
                 <input
+                  id="admin-allow-my-ponies-sort"
+                  name="allowMyPoniesSort"
                   type="checkbox"
                   checked={adminSettings.allowMyPoniesSort}
                   onChange={(e) => updateAdminSettings({ allowMyPoniesSort: e.target.checked })}
@@ -413,6 +423,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* + Add Pony Visibility & Usability Lock */}
               <label
+                htmlFor="admin-allow-user-add-pony"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -421,6 +432,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>When unchecked, users can only create their initial pony and &quot;+ Add Pony&quot; is hidden & locked afterwards</span>
                 </div>
                 <input
+                  id="admin-allow-user-add-pony"
+                  name="allowUserAddPony"
                   type="checkbox"
                   checked={adminSettings.allowUserAddPony}
                   onChange={(e) => updateAdminSettings({ allowUserAddPony: e.target.checked })}
@@ -431,6 +444,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* Love Exchange Store Lock */}
               <label
+                htmlFor="admin-allow-exchange-store"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -439,6 +453,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Show and enable the Exchange store for purchasing badges, borders, and theme perks</span>
                 </div>
                 <input
+                  id="admin-allow-exchange-store"
+                  name="allowExchangeStore"
                   type="checkbox"
                   checked={adminSettings.allowExchangeStore}
                   onChange={(e) => updateAdminSettings({ allowExchangeStore: e.target.checked })}
@@ -449,6 +465,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* Profile Borders Feature Lock */}
               <label
+                htmlFor="admin-allow-profile-borders"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -457,6 +474,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Enable and show profile borders in the exchange and profile border styling on user icons in general</span>
                 </div>
                 <input
+                  id="admin-allow-profile-borders"
+                  name="allowProfileBorders"
                   type="checkbox"
                   checked={adminSettings.allowProfileBorders ?? true}
                   onChange={(e) => updateAdminSettings({ allowProfileBorders: e.target.checked })}
@@ -467,6 +486,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* Main Pony Selection Lock */}
               <label
+                htmlFor="admin-allow-main-pony-selection"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -475,6 +495,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Show and enable the &quot;Main Pony&quot; toggle on profiles (when off, each user&apos;s single pony is their main pony)</span>
                 </div>
                 <input
+                  id="admin-allow-main-pony-selection"
+                  name="allowMainPonySelection"
                   type="checkbox"
                   checked={adminSettings.allowMainPonySelection}
                   onChange={(e) => updateAdminSettings({ allowMainPonySelection: e.target.checked })}
@@ -485,6 +507,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* Non-Static Live 10s Love Pulse Ticker Lock */}
               <label
+                htmlFor="admin-allow-live-pulse"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -493,6 +516,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Run live 10-second Love ticker calculations while in Admin view (when off, page stays static)</span>
                 </div>
                 <input
+                  id="admin-allow-live-pulse"
+                  name="allowLivePulseUpdates"
                   type="checkbox"
                   checked={adminSettings.allowLivePulseUpdates}
                   onChange={(e) => updateAdminSettings({ allowLivePulseUpdates: e.target.checked })}
@@ -503,6 +528,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* Auto Daily Love Accrual Lock */}
               <label
+                htmlFor="admin-allow-auto-accrual"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -511,6 +537,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Automatically reconcile daily Love accruals to Firebase when an Admin loads the page</span>
                 </div>
                 <input
+                  id="admin-allow-auto-accrual"
+                  name="allowAutoDailyAccrual"
                   type="checkbox"
                   checked={adminSettings.allowAutoDailyAccrual}
                   onChange={(e) => updateAdminSettings({ allowAutoDailyAccrual: e.target.checked })}
@@ -521,6 +549,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
 
               {/* Client-Side Map Flow & Ring Animations Toggle */}
               <label
+                htmlFor="admin-allow-live-flow"
                 className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer hover:opacity-90 transition-colors"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
@@ -529,6 +558,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Local client-side particle flow and pulsing/spinning ring animations (no backend/Firebase load)</span>
                 </div>
                 <input
+                  id="admin-allow-live-flow"
+                  name="allowLiveFlowAnimations"
                   type="checkbox"
                   checked={adminSettings.allowLiveFlowAnimations}
                   onChange={(e) => updateAdminSettings({ allowLiveFlowAnimations: e.target.checked })}
@@ -543,11 +574,13 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   className="p-3 rounded-xl border flex items-center justify-between gap-2"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
-                  <div>
+                  <label htmlFor="admin-cooldown-hours" className="cursor-pointer">
                     <strong className="block" style={{ color: theme.textColor }}>Profile Update Cooldown (Hours)</strong>
                     <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Time between profile updates (0 = no limit)</span>
-                  </div>
+                  </label>
                   <input
+                    id="admin-cooldown-hours"
+                    name="profileUpdateCooldownHours"
                     type="number"
                     min={0}
                     step={1}
@@ -566,11 +599,13 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   className="p-3 rounded-xl border flex items-center justify-between gap-2"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
-                  <div>
+                  <label htmlFor="admin-max-ponies" className="cursor-pointer">
                     <strong className="block" style={{ color: theme.textColor }}>Max Ponies Per User</strong>
                     <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>Maximum ponies each user can own</span>
-                  </div>
+                  </label>
                   <input
+                    id="admin-max-ponies"
+                    name="maxPoniesPerUser"
                     type="number"
                     min={1}
                     step={1}
@@ -633,14 +668,19 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                 )}
 
                 {confirmingAction === 'edit' && (
-                  <input
-                    type="number"
-                    value={editLoveValue}
-                    onChange={(e) => setEditLoveValue(e.target.value)}
-                    className="w-full border rounded-lg px-3 py-2 mb-3 focus:outline-none"
-                    style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
-                    placeholder="Enter love amount"
-                  />
+                  <div>
+                    <label htmlFor="admin-edit-love-value" className="sr-only">New Love Amount</label>
+                    <input
+                      id="admin-edit-love-value"
+                      name="editLoveValue"
+                      type="number"
+                      value={editLoveValue}
+                      onChange={(e) => setEditLoveValue(e.target.value)}
+                      className="w-full border rounded-lg px-3 py-2 mb-3 focus:outline-none"
+                      style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                      placeholder="Enter love amount"
+                    />
+                  </div>
                 )}
                 <div className="flex gap-2 justify-end">
                   <button

@@ -260,11 +260,14 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                 </span>
                 {pony && adminSettings.allowMainPonySelection && onUpdatePony && (
                   <label 
+                    htmlFor="badge-main-pony-toggle"
                     className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold px-2 py-0.5 rounded-lg border transition-colors theme-border-hover"
                     title="Makes this your main pony shown on your profile and avatar across the app"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   >
                     <input
+                      id="badge-main-pony-toggle"
+                      name="isMainPony"
                       type="checkbox"
                       checked={!!pony.isMainPony}
                       onChange={(e) => onUpdatePony({ ...pony, isMainPony: e.target.checked })}
@@ -358,30 +361,39 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                         </div>
                         {row.left.type === 'text' ? (
                           <textarea
+                            id={`badge-block-left-${rowIndex}`}
+                            name={`badgeBlockLeft${rowIndex}`}
                             value={row.left.content}
                             onChange={(e) => handleUpdateBlock(rowIndex, 'left', { content: e.target.value })}
                             className="w-full border rounded-xl p-4 text-sm focus:outline-none resize-none min-h-[120px] theme-border-hover"
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                             placeholder="Enter section text..."
+                            aria-label={`Left section text row ${rowIndex + 1}`}
                           />
                         ) : (
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
                               <input
+                                id={`badge-img-left-${rowIndex}`}
+                                name={`badgeImgLeft${rowIndex}`}
                                 type="text"
                                 value={row.left.content}
                                 onChange={(e) => handleUpdateBlock(rowIndex, 'left', { content: e.target.value })}
                                 className="flex-1 border rounded-xl px-4 py-2.5 text-xs focus:outline-none theme-border-hover"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                                 placeholder="Image URL (max 400x400) or upload"
+                                aria-label={`Left image URL row ${rowIndex + 1}`}
                               />
                               <label
+                                htmlFor={`badge-upload-left-${rowIndex}`}
                                 className="cursor-pointer px-3 py-2.5 rounded-xl text-xs border flex items-center gap-1 shrink-0 hover:opacity-80"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                               >
                                 <Upload className="w-3.5 h-3.5" />
                                 <span>Upload</span>
                                 <input
+                                  id={`badge-upload-left-${rowIndex}`}
+                                  name={`badgeUploadLeft${rowIndex}`}
                                   type="file"
                                   accept="image/*"
                                   className="hidden"
@@ -431,30 +443,39 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                         </div>
                         {row.right.type === 'text' ? (
                           <textarea
+                            id={`badge-block-right-${rowIndex}`}
+                            name={`badgeBlockRight${rowIndex}`}
                             value={row.right.content}
                             onChange={(e) => handleUpdateBlock(rowIndex, 'right', { content: e.target.value })}
                             className="w-full border rounded-xl p-4 text-sm focus:outline-none resize-none min-h-[120px] theme-border-hover"
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                             placeholder="Enter section text..."
+                            aria-label={`Right section text row ${rowIndex + 1}`}
                           />
                         ) : (
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
                               <input
+                                id={`badge-img-right-${rowIndex}`}
+                                name={`badgeImgRight${rowIndex}`}
                                 type="text"
                                 value={row.right.content}
                                 onChange={(e) => handleUpdateBlock(rowIndex, 'right', { content: e.target.value })}
                                 className="flex-1 border rounded-xl px-4 py-2.5 text-xs focus:outline-none theme-border-hover"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                                 placeholder="Image URL (max 400x400) or upload"
+                                aria-label={`Right image URL row ${rowIndex + 1}`}
                               />
                               <label
+                                htmlFor={`badge-upload-right-${rowIndex}`}
                                 className="cursor-pointer px-3 py-2.5 rounded-xl text-xs border flex items-center gap-1 shrink-0 hover:opacity-80"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                               >
                                 <Upload className="w-3.5 h-3.5" />
                                 <span>Upload</span>
                                 <input
+                                  id={`badge-upload-right-${rowIndex}`}
+                                  name={`badgeUploadRight${rowIndex}`}
                                   type="file"
                                   accept="image/*"
                                   className="hidden"
@@ -589,7 +610,7 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                     </div>
                   ) : onUpdatePony ? (
                     <div className="flex items-center gap-4 flex-wrap justify-center">
-                      <label className="group flex items-center gap-3 cursor-pointer select-none">
+                      <label htmlFor="badge-accept-terms-checkbox" className="group flex items-center gap-3 cursor-pointer select-none">
                         <div
                           className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${hasCheckedAccept ? 'bg-emerald-600 border-emerald-400 shadow-[0_0_10px_rgba(16,185,129,0.4)]' : ''}`}
                           style={!hasCheckedAccept ? { backgroundColor: theme.bgColor, borderColor: effectiveBorderColor } : undefined}
@@ -597,6 +618,8 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                           {hasCheckedAccept && <Check className="w-4 h-4 text-white" />}
                         </div>
                         <input 
+                          id="badge-accept-terms-checkbox"
+                          name="acceptTermsCheckbox"
                           type="checkbox" 
                           className="hidden" 
                           checked={hasCheckedAccept}

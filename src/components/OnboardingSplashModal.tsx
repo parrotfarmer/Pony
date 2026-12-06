@@ -578,6 +578,8 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                   {avatarIcon.startsWith('data:image') || avatarIcon.startsWith('http') || isEditingEmoticon ? (
                     isEditingEmoticon ? (
                       <input
+                        id="onboard-avatar-emoticon"
+                        name="avatarEmoticon"
                         type="text"
                         autoFocus
                         maxLength={24}
@@ -590,6 +592,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                         placeholder="🦄"
                         className="w-full h-full rounded-xl border-2 text-center text-sm font-bold focus:outline-none"
                         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                        aria-label="Edit avatar emoticon"
                       />
                     ) : (
                       <img
@@ -613,9 +616,16 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     </div>
                   )}
                   {adminSettings.allowAvatarImageUpload && !avatarIcon.startsWith('data:image') && !avatarIcon.startsWith('http') && !isEditingEmoticon && (
-                    <label className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-xl opacity-0 group-hover/icon:opacity-100 transition-opacity cursor-pointer" title="Upload custom avatar image">
+                    <label htmlFor="onboard-avatar-file-upload" className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-xl opacity-0 group-hover/icon:opacity-100 transition-opacity cursor-pointer" title="Upload custom avatar image">
                       <Upload className="w-4 h-4 text-white" />
-                      <input type="file" accept="image/*" className="hidden" onChange={handleIconUpload} />
+                      <input
+                        id="onboard-avatar-file-upload"
+                        name="avatarFileUpload"
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleIconUpload}
+                      />
                     </label>
                   )}
                   <button

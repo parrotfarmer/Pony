@@ -519,7 +519,8 @@ export default function App() {
     async (ponyList: PonyNode[], forceImmediate = false): Promise<number> => {
       if (!user || !db) return 0;
       const nowMs = Date.now();
-      if (!forceImmediate && nowMs - lastPeriodicPersistAtRef.current < 120000) {
+      const minGapMs = forceImmediate ? 10000 : 120000;
+      if (nowMs - lastPeriodicPersistAtRef.current < minGapMs) {
         return 0;
       }
 
@@ -547,7 +548,7 @@ export default function App() {
         } else {
           const deltaOverall = Math.abs(currOverall - prevPersisted.totalOverallLove);
           const deltaCurrent = Math.abs(currCurrent - prevPersisted.currentLoveTotal);
-          if (deltaOverall >= 0.5 || deltaCurrent >= 0.5 || (forceImmediate && currAccruedAt !== prevPersisted.lastAccruedAt && (deltaOverall >= 0.01 || deltaCurrent >= 0.01))) {
+          if (deltaOverall >= 0.5 || deltaCurrent >= 0.5 || (forceImmediate && currAccruedAt !== prevPersisted.lastAccruedAt && (deltaOverall >= 0.1 || deltaCurrent >= 0.1))) {
             updates.push(p);
           }
         }
@@ -616,7 +617,7 @@ export default function App() {
 
   useEffect(() => {
     if (!isFirestorePoniesReady || !isFirestoreConnsReady || !isFirestoreStatusesReady) return;
-    runTimeBasedAccrual('immediate');
+    runTimeBasedAccrual('throttled');
   }, [isFirestorePoniesReady, isFirestoreConnsReady, isFirestoreStatusesReady, connections, statuses, runTimeBasedAccrual]);
 
   useEffect(() => {
@@ -627,14 +628,10 @@ export default function App() {
 
     const intervalId = setInterval(tickIfVisible, 60000);
     const handleVisibilityChange = () => {
-      if (!document.hidden) {
-        runTimeBasedAccrual('immediate');
-      } else {
-        runTimeBasedAccrual('immediate');
-      }
+      runTimeBasedAccrual(document.hidden ? 'immediate' : 'throttled');
     };
     const handleFocus = () => {
-      runTimeBasedAccrual('immediate');
+      runTimeBasedAccrual('throttled');
     };
     const handlePageHide = () => {
       runTimeBasedAccrual('immediate');
@@ -2544,12 +2541,15 @@ export default function App() {
             {headers.matrixTitle.trim() !== '' && (
               <div>
                 <input
+                  id="ledger-matrix-title"
+                  name="matrixTitle"
                   type="text"
                   value={headers.matrixTitle}
                   onChange={(e) => handleUpdateHeaders({ ...headers, matrixTitle: e.target.value })}
                   className="text-sm font-bold bg-transparent border-b border-transparent focus:outline-none"
                   style={{ color: theme.textColor }}
                   title="Click to rename"
+                  aria-label="Matrix Title"
                 />
               </div>
             )}
@@ -2558,6 +2558,8 @@ export default function App() {
               <div className="relative flex items-center min-w-[150px] max-w-[220px]">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 pointer-events-none opacity-70" style={{ color: theme.textColor }} />
                 <input
+                  id="ledger-search-query"
+                  name="ledgerSearchQuery"
                   type="text"
                   value={ledgerSearchQuery}
                   onChange={(e) => setLedgerSearchQuery(e.target.value)}
@@ -2568,6 +2570,7 @@ export default function App() {
                     borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
                     color: theme.textColor,
                   }}
+                  aria-label="Search ledger"
                 />
                 {ledgerSearchQuery && (
                   <button
@@ -2588,12 +2591,15 @@ export default function App() {
                   borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
                 }}
               >
-                <span className="text-[11px] font-medium hidden md:inline opacity-70" style={{ color: theme.textColor }}>Sort:</span>
+                <label htmlFor="ledger-sort-key" className="text-[11px] font-medium hidden md:inline opacity-70" style={{ color: theme.textColor }}>Sort:</label>
                 <select
+                  id="ledger-sort-key"
+                  name="ledgerSortKey"
                   value={ledgerSortKey}
                   onChange={(e) => setLedgerSortKey(e.target.value as PonySortKey)}
                   className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer"
                   style={{ color: theme.textColor }}
+                  aria-label="Sort ledger"
                 >
                   {PONY_SORT_OPTIONS.map(opt => (
                     <option key={opt.value} value={opt.value} style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>
@@ -2681,18 +2687,23 @@ export default function App() {
                             />
                           ) : (
                             <input
+                              id={`ledger-icon-${pony.id}`}
+                              name={`ledger-icon-${pony.id}`}
                               type="text"
                               value={pony.avatarIcon || '💖'}
                               onChange={(e) => handleUpdatePony({ ...pony, avatarIcon: e.target.value })}
                               className="w-full h-full rounded-lg border text-center text-sm focus:outline-none"
                               style={{ backgroundColor: theme.bgColor, borderColor: effBorder, color: theme.textColor }}
                               title="Click to edit icon"
+                              aria-label={`Avatar icon for ${pony.name}`}
                             />
                           )}
                           {adminSettings.allowAvatarImageUpload && (
-                            <label className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-lg opacity-0 group-hover/icon-ledger:opacity-100 transition-opacity cursor-pointer">
+                            <label htmlFor={`ledger-upload-${pony.id}`} className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-lg opacity-0 group-hover/icon-ledger:opacity-100 transition-opacity cursor-pointer">
                               <Upload className="w-3 h-3 text-white" />
                               <input 
+                                id={`ledger-upload-${pony.id}`}
+                                name={`ledger-upload-${pony.id}`}
                                 type="file" 
                                 accept="image/*" 
                                 className="hidden" 
@@ -2714,12 +2725,15 @@ export default function App() {
                         </div>
                         <div>
                           <input
+                            id={`ledger-name-${pony.id}`}
+                            name={`ledger-name-${pony.id}`}
                             type="text"
                             value={pony.name}
                             onChange={(e) => handleUpdatePony({ ...pony, name: e.target.value })}
                             className="font-bold block leading-tight bg-transparent border-b border-transparent focus:outline-none w-28"
                             style={{ color: theme.textColor }}
                             title="Click to rename"
+                            aria-label={`Pony name for ${pony.name}`}
                           />
                           <span className="text-[10px] opacity-70" style={{ color: theme.textColor }}>{pony.species || 'Pony'}</span>
                         </div>
@@ -2738,8 +2752,10 @@ export default function App() {
                     <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: effBorder }}>
                       {/* Status / Multiplier */}
                       <div className="flex justify-between items-center">
-                        <span className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Status:</span>
+                        <label htmlFor={`ledger-status-${pony.id}`} className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Status:</label>
                         <select
+                          id={`ledger-status-${pony.id}`}
+                          name={`ledger-status-${pony.id}`}
                           value={pony.status}
                           onChange={(e) => handleUpdatePony({ ...pony, status: e.target.value })}
                           className="border rounded px-1.5 py-0.5 text-[11px] focus:outline-none"
@@ -2755,8 +2771,10 @@ export default function App() {
 
                       {/* Start Date */}
                       <div className="flex justify-between items-center">
-                        <span className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Since Date:</span>
+                        <label htmlFor={`ledger-date-${pony.id}`} className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Since Date:</label>
                         <input
+                          id={`ledger-date-${pony.id}`}
+                          name={`ledger-date-${pony.id}`}
                           type="date"
                           value={pony.startDate}
                           onChange={(e) =>
@@ -2773,9 +2791,11 @@ export default function App() {
 
                       {/* Total Days */}
                       <div className="flex justify-between items-center">
-                        <span className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Total Days:</span>
+                        <label htmlFor={`ledger-days-${pony.id}`} className="opacity-70 text-[11px]" style={{ color: theme.textColor }}>Total Days:</label>
                         <div className="flex items-center gap-1">
                           <input
+                            id={`ledger-days-${pony.id}`}
+                            name={`ledger-days-${pony.id}`}
                             type="number"
                             min="0"
                             value={pony.customDaysOverride !== null && pony.customDaysOverride !== undefined ? pony.customDaysOverride : days}
@@ -2805,8 +2825,10 @@ export default function App() {
                       {/* ADMIN EXCLUSIVE CONTROLS ON CARD */}
                       <div className="pt-2 mt-1 border-t space-y-2 p-2 rounded-lg" style={{ borderColor: effBorder, backgroundColor: theme.bgColor }}>
                         <div className="flex items-center justify-between">
-                          <label className="flex items-center gap-1.5 cursor-pointer group">
+                          <label htmlFor={`ledger-admin-${pony.id}`} className="flex items-center gap-1.5 cursor-pointer group">
                             <input
+                              id={`ledger-admin-${pony.id}`}
+                              name={`ledger-admin-${pony.id}`}
                               type="checkbox"
                               checked={!!pony.isAdmin}
                               onChange={(e) => handleTogglePonyAdmin(pony.id, e.target.checked)}
@@ -2822,9 +2844,11 @@ export default function App() {
                           </label>
 
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] opacity-60 font-bold uppercase tracking-tight" style={{ color: theme.textColor }}>Payout:</span>
+                            <label htmlFor={`ledger-payout-${pony.id}`} className="text-[10px] opacity-60 font-bold uppercase tracking-tight" style={{ color: theme.textColor }}>Payout:</label>
                             <div className="flex items-center">
                               <input
+                                id={`ledger-payout-${pony.id}`}
+                                name={`ledger-payout-${pony.id}`}
                                 type="number"
                                 min="0"
                                 max="100"
@@ -2876,10 +2900,12 @@ export default function App() {
                           return (
                             <div className="pt-2 mt-1 border-t space-y-1.5" style={{ borderColor: effBorder }}>
                               <div className="flex items-center justify-between gap-1.5">
-                                <span className="text-[10px] opacity-70 font-bold uppercase tracking-tight" style={{ color: theme.textColor }}>
+                                <label htmlFor={`ledger-award-badge-${pony.id}`} className="text-[10px] opacity-70 font-bold uppercase tracking-tight" style={{ color: theme.textColor }}>
                                   Award Badges:
-                                </span>
+                                </label>
                                 <select
+                                  id={`ledger-award-badge-${pony.id}`}
+                                  name={`ledger-award-badge-${pony.id}`}
                                   value=""
                                   disabled={unawardedStatuses.length === 0}
                                   onChange={(e) => {

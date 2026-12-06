@@ -97,9 +97,11 @@ export const AdminConfirmModal: React.FC<AdminConfirmModalProps> = ({
 
           {type === 'treat' && (
             <div className="pt-2">
-              <label className="block text-[10px] font-bold opacity-70 uppercase mb-1.5 ml-1" style={{ color: theme.textColor }}>Treat Amount (Love Units)</label>
+              <label htmlFor="admin-confirm-treat-amount" className="block text-[10px] font-bold opacity-70 uppercase mb-1.5 ml-1" style={{ color: theme.textColor }}>Treat Amount (Love Units)</label>
               <div className="relative">
                 <input
+                  id="admin-confirm-treat-amount"
+                  name="treatAmount"
                   type="number"
                   autoFocus
                   value={inputValue}

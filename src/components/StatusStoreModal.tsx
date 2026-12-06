@@ -525,33 +525,51 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                   <div className="p-3 rounded-xl border space-y-2" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                     <div className="text-xs font-bold" style={{ color: theme.textColor }}>Create New Profile Border</div>
                     <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        placeholder="Border Name"
-                        value={newBorderName}
-                        onChange={(e) => setNewBorderName(e.target.value)}
-                        className="border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
-                        style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
-                      />
-                      <input
-                        type="number"
-                        placeholder="Price (Love)"
-                        value={newBorderPrice}
-                        onChange={(e) => setNewBorderPrice(Number(e.target.value))}
-                        className="border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
-                        style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
-                      />
-                      <div className="flex items-center gap-1.5">
+                      <div>
+                        <label htmlFor="store-new-border-name" className="sr-only">Border Name</label>
                         <input
+                          id="store-new-border-name"
+                          name="storeNewBorderName"
+                          type="text"
+                          placeholder="Border Name"
+                          value={newBorderName}
+                          onChange={(e) => setNewBorderName(e.target.value)}
+                          aria-label="Border Name"
+                          className="w-full border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
+                          style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="store-new-border-price" className="sr-only">Price in Love</label>
+                        <input
+                          id="store-new-border-price"
+                          name="storeNewBorderPrice"
+                          type="number"
+                          placeholder="Price (Love)"
+                          value={newBorderPrice}
+                          onChange={(e) => setNewBorderPrice(Number(e.target.value))}
+                          aria-label="Price in Love"
+                          className="w-full border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
+                          style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                        />
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <label htmlFor="store-new-border-icon" className="sr-only">Icon Emoji</label>
+                        <input
+                          id="store-new-border-icon"
+                          name="storeNewBorderIcon"
                           type="text"
                           placeholder="Icon (Emoji)"
                           value={newBorderIcon && newBorderIcon.startsWith('data:image') ? '🖼️' : newBorderIcon}
                           onChange={(e) => setNewBorderIcon(e.target.value)}
+                          aria-label="Icon Emoji"
                           className="flex-1 border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
                           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                         />
-                        <label className="cursor-pointer">
+                        <label htmlFor="store-new-border-file" className="cursor-pointer">
                           <input
+                            id="store-new-border-file"
+                            name="storeNewBorderFile"
                             type="file"
                             accept="image/*"
                             className="hidden"
@@ -575,12 +593,18 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                           </span>
                         </label>
                       </div>
-                      <input
-                        type="color"
-                        value={newBorderColor}
-                        onChange={(e) => setNewBorderColor(e.target.value)}
-                        className="w-full h-8 bg-transparent cursor-pointer rounded"
-                      />
+                      <div>
+                        <label htmlFor="store-new-border-color" className="sr-only">Glow Color</label>
+                        <input
+                          id="store-new-border-color"
+                          name="storeNewBorderColor"
+                          type="color"
+                          value={newBorderColor}
+                          onChange={(e) => setNewBorderColor(e.target.value)}
+                          aria-label="Glow Color"
+                          className="w-full h-8 bg-transparent cursor-pointer rounded"
+                        />
+                      </div>
                     </div>
                     <div className="flex justify-end gap-2 pt-1">
                       <button
@@ -702,8 +726,10 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                   <div className="flex items-center flex-wrap justify-end gap-2 flex-shrink-0 self-end sm:self-center">
                     {isAdmin && (
                       <div className="flex items-center gap-1">
-                        <span className="opacity-70 text-[10px]" style={{ color: theme.textColor }}>Price:</span>
+                        <label htmlFor={`store-perk-price-${perk.id}`} className="opacity-70 text-[10px] cursor-pointer" style={{ color: theme.textColor }}>Price:</label>
                         <input
+                          id={`store-perk-price-${perk.id}`}
+                          name={`store-perk-price-${perk.id}`}
                           type="number"
                           step="50"
                           min="0"
@@ -717,6 +743,7 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                               },
                             });
                           }}
+                          aria-label={`Price for ${perk.name}`}
                           className="w-16 border rounded px-1.5 py-1 text-center font-bold text-xs"
                           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                         />

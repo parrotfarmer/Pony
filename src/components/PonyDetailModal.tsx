@@ -557,6 +557,8 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
               >
                 {canEditProfileFields && isEditingAvatarIcon ? (
                   <input
+                    id="pony-detail-avatar-emoticon"
+                    name="avatarEmoticon"
                     type="text"
                     autoFocus
                     maxLength={24}
@@ -597,11 +599,19 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
                 {canEditProfileFields && adminSettings.allowAvatarImageUpload && !isEditingAvatarIcon && (
                   <label
+                    htmlFor="pony-detail-avatar-upload"
                     className="absolute inset-0 flex items-center justify-center bg-black/55 rounded-2xl opacity-0 group-hover/icon:opacity-100 transition-opacity cursor-pointer"
                     title="Upload custom avatar image"
                   >
                     <Upload className="w-5 h-5 text-white" />
-                    <input type="file" accept="image/*" className="hidden" onChange={handleIconUpload} />
+                    <input
+                      id="pony-detail-avatar-upload"
+                      name="avatarFileUpload"
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleIconUpload}
+                    />
                   </label>
                 )}
 
@@ -629,12 +639,15 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             <div className="flex-1 min-w-0 space-y-1">
               {canEditProfileFields ? (
                 <input
+                  id="pony-detail-name"
+                  name="name"
                   type="text"
                   value={profileDraft.name}
                   onChange={(e) => setProfileDraft((prev) => ({ ...prev, name: e.target.value }))}
                   className="text-lg sm:text-xl font-extrabold bg-transparent border-b border-transparent hover:border-pink-400 focus:border-pink-400 focus:outline-none w-full min-w-0"
                   style={{ color: theme.textColor }}
                   placeholder="Pony Name"
+                  aria-label="Pony Name"
                 />
               ) : (
                 <h2 className="text-lg sm:text-xl font-extrabold w-full min-w-0 truncate" style={{ color: theme.textColor }}>{pony.name}</h2>
@@ -814,11 +827,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {/* Species */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-species" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Species
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-species"
+                    name="species"
                     type="text"
                     value={profileDraft.species}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, species: e.target.value }))}
@@ -833,11 +848,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
               {/* Element */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-element" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Element
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-element"
+                    name="element"
                     type="text"
                     value={profileDraft.element}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, element: e.target.value }))}
@@ -852,11 +869,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
               {/* Location */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-location" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Location
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-location"
+                    name="location"
                     type="text"
                     value={profileDraft.location}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, location: e.target.value }))}
@@ -871,11 +890,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
               {/* Favorite Treat */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-favoriteTreat" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Favorite Treat
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-favoriteTreat"
+                    name="favoriteTreat"
                     type="text"
                     value={profileDraft.favoriteTreat}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, favoriteTreat: e.target.value }))}
@@ -890,11 +911,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
               {/* Hobby */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-hobby" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Hobby
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-hobby"
+                    name="hobby"
                     type="text"
                     value={profileDraft.hobby}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, hobby: e.target.value }))}
@@ -909,11 +932,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
               {/* Personality */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-personality" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Personality
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-personality"
+                    name="personality"
                     type="text"
                     value={profileDraft.personality}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, personality: e.target.value }))}
@@ -928,11 +953,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
               {/* Magical Affinity */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-magicalAffinity" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Magical Affinity
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-magicalAffinity"
+                    name="magicalAffinity"
                     type="text"
                     value={profileDraft.magicalAffinity}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, magicalAffinity: e.target.value }))}
@@ -947,11 +974,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
               {/* Cutie Mark */}
               <div className="space-y-1">
-                <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                <label htmlFor="pony-detail-cutieMark" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Cutie Mark
                 </label>
                 {canEditProfileFields ? (
                   <input
+                    id="pony-detail-cutieMark"
+                    name="cutieMark"
                     type="text"
                     value={profileDraft.cutieMark}
                     onChange={(e) => setProfileDraft((prev) => ({ ...prev, cutieMark: e.target.value }))}
@@ -968,11 +997,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
             {/* Backstory */}
             <div className="space-y-1 pt-1">
-              <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+              <label htmlFor="pony-detail-backstory" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                 Backstory
               </label>
               {canEditProfileFields ? (
                 <textarea
+                  id="pony-detail-backstory"
+                  name="backstory"
                   rows={2}
                   value={profileDraft.backstory}
                   onChange={(e) => setProfileDraft((prev) => ({ ...prev, backstory: e.target.value }))}
@@ -987,11 +1018,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
             {/* Notes - Inside Profile Details Container below Backstory */}
             <div className="space-y-1 pt-2 border-t" style={{ borderColor: effectiveBorderColor }}>
-              <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+              <label htmlFor="pony-detail-notes" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                 Notes
               </label>
               {canEditProfileFields ? (
                 <textarea
+                  id="pony-detail-notes"
+                  name="notes"
                   rows={2}
                   value={profileDraft.notes}
                   onChange={(e) => setProfileDraft((prev) => ({ ...prev, notes: e.target.value }))}
@@ -1229,8 +1262,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Species</label>
+                      <label htmlFor="pony-detail-secret-species" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Species</label>
                       <input
+                        id="pony-detail-secret-species"
+                        name="secretSpecies"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretSpecies}
@@ -1240,8 +1275,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Element</label>
+                      <label htmlFor="pony-detail-secret-element" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Element</label>
                       <input
+                        id="pony-detail-secret-element"
+                        name="secretElement"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretElement}
@@ -1251,8 +1288,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Location</label>
+                      <label htmlFor="pony-detail-secret-location" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Location</label>
                       <input
+                        id="pony-detail-secret-location"
+                        name="secretLocation"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretLocation}
@@ -1262,8 +1301,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Favorite Treat</label>
+                      <label htmlFor="pony-detail-secret-favoriteTreat" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Favorite Treat</label>
                       <input
+                        id="pony-detail-secret-favoriteTreat"
+                        name="secretFavoriteTreat"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretFavoriteTreat}
@@ -1273,8 +1314,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Hobby</label>
+                      <label htmlFor="pony-detail-secret-hobby" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Hobby</label>
                       <input
+                        id="pony-detail-secret-hobby"
+                        name="secretHobby"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretHobby}
@@ -1284,8 +1327,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Personality</label>
+                      <label htmlFor="pony-detail-secret-personality" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Personality</label>
                       <input
+                        id="pony-detail-secret-personality"
+                        name="secretPersonality"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretPersonality}
@@ -1295,8 +1340,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Magical Affinity</label>
+                      <label htmlFor="pony-detail-secret-magicalAffinity" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Magical Affinity</label>
                       <input
+                        id="pony-detail-secret-magicalAffinity"
+                        name="secretMagicalAffinity"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretMagicalAffinity}
@@ -1307,8 +1354,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Cutie Mark</label>
+                      <label htmlFor="pony-detail-secret-cutieMark" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Cutie Mark</label>
                       <input
+                        id="pony-detail-secret-cutieMark"
+                        name="secretCutieMark"
                         type="text"
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretCutieMark}
@@ -1320,8 +1369,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   </div>
 
                   <div className="space-y-1 pt-1">
-                    <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Backstory</label>
+                    <label htmlFor="pony-detail-secret-backstory" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Backstory</label>
                     <textarea
+                      id="pony-detail-secret-backstory"
+                      name="secretBackstory"
                       rows={2}
                       disabled={!canEditProfileFields}
                       value={profileDraft.secretBackstory}
@@ -1332,8 +1383,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   </div>
 
                   <div className="space-y-1 pt-2 border-t" style={{ borderColor: effectiveBorderColor }}>
-                    <label className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Notes</label>
+                    <label htmlFor="pony-detail-secret-notes" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Notes</label>
                     <textarea
+                      id="pony-detail-secret-notes"
+                      name="secretNotes"
                       rows={2}
                       disabled={!canEditProfileFields}
                       value={profileDraft.secretNotes}
@@ -1478,10 +1531,12 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   className="p-3 rounded-xl border flex items-center justify-between"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
-                  <div>
+                  <label htmlFor="pony-detail-admin-toggle" className="cursor-pointer">
                     <strong className="block text-[11px]" style={{ color: theme.textColor }}>Network Administrator</strong>
-                  </div>
+                  </label>
                   <input
+                    id="pony-detail-admin-toggle"
+                    name="isAdmin"
                     type="checkbox"
                     checked={!!pony.isAdmin}
                     onChange={(e) => onTogglePonyAdmin?.(pony.id, e.target.checked)}
@@ -1496,8 +1551,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
                   <div className="flex justify-between items-center">
-                    <strong className="block text-[11px]" style={{ color: theme.textColor }}>Payout %</strong>
+                    <label htmlFor="pony-detail-payout-num" className="block text-[11px] font-bold" style={{ color: theme.textColor }}>Payout %</label>
                     <input
+                      id="pony-detail-payout-num"
+                      name="payoutPercentage"
                       type="number"
                       step="0.01"
                       min="0"
@@ -1509,6 +1566,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     />
                   </div>
                   <input
+                    id="pony-detail-payout-range"
+                    name="payoutPercentageRange"
+                    aria-label="Payout percentage range"
                     type="range"
                     min="0"
                     max="100"
@@ -1644,7 +1704,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   Type the amount of Love to gift to <strong>{pony.name}</strong>:
                 </p>
                 <div>
+                  <label htmlFor="pony-detail-gift-amount" className="sr-only">Love Gift Amount</label>
                   <input
+                    id="pony-detail-gift-amount"
+                    name="giftAmount"
                     type="number"
                     min="1"
                     max={viewerCurrentLove}

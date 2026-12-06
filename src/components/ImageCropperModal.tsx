@@ -219,13 +219,17 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
               >
                 <ZoomOut className="w-4 h-4" />
               </button>
+              <label htmlFor="cropper-zoom-range" className="sr-only">Zoom image</label>
               <input
+                id="cropper-zoom-range"
+                name="cropperZoom"
                 type="range"
                 min="0.5"
                 max="3"
                 step="0.05"
                 value={zoom}
                 onChange={(e) => handleZoomChange(Number(e.target.value))}
+                aria-label="Zoom image"
                 className="w-full h-1.5 rounded-lg appearance-none cursor-pointer"
                 style={{ backgroundColor: theme.bgColor, accentColor: theme.buttonColor }}
               />

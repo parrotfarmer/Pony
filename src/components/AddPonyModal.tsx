@@ -161,6 +161,8 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
               {avatarIcon.startsWith('data:image') || avatarIcon.startsWith('http') || isEditingEmoticon ? (
                 isEditingEmoticon ? (
                   <input
+                    id="add-pony-avatar-emoticon"
+                    name="avatarEmoticon"
                     type="text"
                     autoFocus
                     maxLength={24}
@@ -173,6 +175,7 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                     placeholder="🦄"
                     className="w-full h-full rounded-xl border-2 text-center text-sm font-bold focus:outline-none"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                    aria-label="Edit pony emoticon"
                   />
                 ) : (
                   <img 
@@ -196,9 +199,16 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 </div>
               )}
               {adminSettings.allowAvatarImageUpload && !avatarIcon.startsWith('data:image') && !avatarIcon.startsWith('http') && !isEditingEmoticon && (
-                <label className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-xl opacity-0 group-hover/icon:opacity-100 transition-opacity cursor-pointer" title="Upload custom avatar image">
+                <label htmlFor="add-pony-avatar-file-upload" className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-xl opacity-0 group-hover/icon:opacity-100 transition-opacity cursor-pointer" title="Upload custom avatar image">
                   <Upload className="w-4 h-4 text-white" />
-                  <input type="file" accept="image/*" className="hidden" onChange={handleIconUpload} />
+                  <input
+                    id="add-pony-avatar-file-upload"
+                    name="avatarFileUpload"
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleIconUpload}
+                  />
                 </label>
               )}
               <button

@@ -218,11 +218,15 @@ export const ConnectedPoniesModal: React.FC<ConnectedPoniesModalProps> = ({
           >
             <div className="relative w-full flex items-center">
               <Search className="w-3.5 h-3.5 absolute left-3 pointer-events-none opacity-60" style={{ color: theme.textColor }} />
+              <label htmlFor="connected-ponies-search" className="sr-only">Search connected ponies</label>
               <input
+                id="connected-ponies-search"
+                name="connectedSearchQuery"
                 type="text"
                 placeholder="Search connected ponies..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Search connected ponies"
                 className="w-full border rounded-xl pl-8 pr-8 py-1.5 text-xs focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
@@ -346,12 +350,18 @@ export const ConnectedPoniesModal: React.FC<ConnectedPoniesModalProps> = ({
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                           >
                             <span className="text-[10px] font-semibold" style={{ color: theme.textColor }}>{pct}%</span>
+                            <label htmlFor={`connected-split-${otherPony.id}`} className="sr-only">
+                              {`Allocation split for ${otherPony.name}`}
+                            </label>
                             <input
+                              id={`connected-split-${otherPony.id}`}
+                              name={`connected-split-${otherPony.id}`}
                               type="number"
                               min="0"
                               max={allocatableCapacity}
                               value={splitAmount}
                               onChange={(e) => handleUpdateSplitAmount(otherPony.id, Number(e.target.value) || 0)}
+                              aria-label={`Allocation split for ${otherPony.name}`}
                               className="w-14 border rounded px-1 py-0.5 font-bold text-center text-xs focus:outline-none"
                               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                             />
@@ -400,6 +410,7 @@ export const ConnectedPoniesModal: React.FC<ConnectedPoniesModalProps> = ({
                       {/* Secret Permissions Checkbox (Owner or Admin Only) - Positioned directly below the allocation rate */}
                       {(isAdmin || isOwner) && (
                         <label
+                          htmlFor={`connected-secret-${otherPony.id}`}
                           className="flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10px] cursor-pointer transition-colors"
                           style={{
                             backgroundColor: isSecretAllowed ? `${theme.buttonColor}30` : theme.bgColor,
@@ -408,6 +419,8 @@ export const ConnectedPoniesModal: React.FC<ConnectedPoniesModalProps> = ({
                           }}
                         >
                           <input
+                            id={`connected-secret-${otherPony.id}`}
+                            name={`connected-secret-${otherPony.id}`}
                             type="checkbox"
                             checked={isSecretAllowed}
                             onChange={(e) => {
@@ -429,8 +442,13 @@ export const ConnectedPoniesModal: React.FC<ConnectedPoniesModalProps> = ({
                   {/* Disconnect Inline Confirmation Panel */}
                   {isDisconnecting && (
                     <div className="p-2.5 bg-red-950/70 border border-red-500/40 rounded-xl flex flex-wrap items-center justify-between gap-2 animate-in fade-in duration-150">
-                      <label className="flex items-center gap-2 cursor-pointer select-none text-xs text-red-200 font-semibold">
+                      <label 
+                        htmlFor={`connected-disconnect-${conn.id}`}
+                        className="flex items-center gap-2 cursor-pointer select-none text-xs text-red-200 font-semibold"
+                      >
                         <input
+                          id={`connected-disconnect-${conn.id}`}
+                          name={`connected-disconnect-${conn.id}`}
                           type="checkbox"
                           checked={disconnectCheckboxChecked}
                           onChange={(e) => setDisconnectCheckboxChecked(e.target.checked)}

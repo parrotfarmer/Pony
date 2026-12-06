@@ -90,11 +90,15 @@ const RankingsModalContent: React.FC<RankingsModalProps> = ({
             <div className="flex flex-wrap items-center gap-2">
                 <div className="relative flex items-center flex-1 min-w-[150px]">
                   <Search className="w-3.5 h-3.5 absolute left-3 pointer-events-none opacity-60" style={{ color: theme.textColor }} />
+                  <label htmlFor="rankings-search-input" className="sr-only">Search ponies</label>
                   <input
+                    id="rankings-search-input"
+                    name="rankingsSearchQuery"
                     type="text"
                     placeholder="Search ponies..."
                     value={flowsSearchQuery}
                     onChange={(e) => setFlowsSearchQuery(e.target.value)}
+                    aria-label="Search ponies"
                     className="w-full border rounded-xl pl-8 pr-8 py-1.5 text-xs focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   />
@@ -108,18 +112,24 @@ const RankingsModalContent: React.FC<RankingsModalProps> = ({
                     </button>
                   )}
                 </div>
-                <select
-                  value={sortKey}
-                  onChange={(e) => setSortKey(e.target.value as PonySortKey)}
-                  className="border rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer theme-border-hover"
-                  style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
-                >
-                  {PONY_SORT_OPTIONS.map(opt => (
-                    <option key={opt.value} value={opt.value} style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center">
+                  <label htmlFor="rankings-sort-select" className="sr-only">Sort ponies by</label>
+                  <select
+                    id="rankings-sort-select"
+                    name="rankingsSortKey"
+                    value={sortKey}
+                    onChange={(e) => setSortKey(e.target.value as PonySortKey)}
+                    aria-label="Sort ponies by"
+                    className="border rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer theme-border-hover"
+                    style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                  >
+                    {PONY_SORT_OPTIONS.map(opt => (
+                      <option key={opt.value} value={opt.value} style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
             </div>
 
             {sortedAndFilteredReceivers.length === 0 ? (

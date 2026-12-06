@@ -130,7 +130,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div ref={searchContainerRef} className="relative w-full">
             <div className="relative flex items-center">
               <Search className="absolute left-2.5 sm:left-3 w-3.5 h-3.5 sm:w-4 sm:h-4 pointer-events-none" style={{ color: theme.textColor }} />
+              <label htmlFor="navbar-search-input" className="sr-only">Search ponies</label>
               <input
+                id="navbar-search-input"
+                name="navbarSearchQuery"
                 type="text"
                 placeholder={isNarrowView ? "Search..." : "Search ponies..."}
                 value={searchQuery}
@@ -139,6 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   onSearchChange(e.target.value);
                   setIsSearchFocused(true);
                 }}
+                aria-label="Search ponies"
                 className="w-full border rounded-xl pl-7 sm:pl-9 pr-6 sm:pr-8 py-1 sm:py-1.5 text-[11px] sm:text-xs focus:outline-none transition-all shadow-inner theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
@@ -390,11 +394,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
 
             {/* Hidden File Input for Import */}
+            <label htmlFor="navbar-import-file" className="sr-only">Import JSON Backup</label>
             <input
+              id="navbar-import-file"
+              name="navbarImportFile"
               type="file"
               ref={fileInputRef}
               onChange={onImportData}
               accept=".json"
+              aria-label="Import JSON Backup"
               className="hidden"
             />
           </div>

@@ -130,12 +130,15 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
           <div className="flex items-center gap-3">
             <div>
               <input
+                id="bulk-matrix-title"
+                name="matrixTitle"
                 type="text"
                 value={headers.matrixTitle}
                 onChange={(e) => onUpdateHeaders({ ...headers, matrixTitle: e.target.value })}
                 className="text-lg font-bold bg-transparent border-b border-transparent focus:outline-none"
                 style={{ color: theme.textColor }}
                 title="Click to rename"
+                aria-label="Matrix title"
               />
             </div>
           </div>
@@ -175,12 +178,15 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
             <div className="flex items-center gap-2 flex-1 min-w-[200px] max-w-md relative">
               <Search className="w-3.5 h-3.5 absolute left-3 pointer-events-none opacity-70" style={{ color: theme.textColor }} />
               <input
+                id="bulk-modal-search"
+                name="modalSearchQuery"
                 type="text"
                 value={modalSearchQuery}
                 onChange={(e) => setModalSearchQuery(e.target.value)}
                 placeholder="Search ponies in full table..."
                 className="w-full border rounded-xl pl-9 pr-8 py-1.5 text-xs focus:outline-none shadow-inner theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                aria-label="Search ponies in full table"
               />
               {modalSearchQuery && (
                 <button
@@ -194,12 +200,15 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="font-medium opacity-70" style={{ color: theme.textColor }}>Sort by:</span>
+              <label htmlFor="bulk-sort-key" className="font-medium opacity-70" style={{ color: theme.textColor }}>Sort by:</label>
               <select
+                id="bulk-sort-key"
+                name="sortKey"
                 value={sortKey}
                 onChange={(e) => setSortKey(e.target.value as PonySortKey)}
                 className="border rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                aria-label="Sort ponies by"
               >
                 {PONY_SORT_OPTIONS.map(opt => (
                   <option key={opt.value} value={opt.value} style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>
@@ -281,9 +290,11 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                                 )}
                               </div>
                               {adminSettings.allowAvatarImageUpload && (
-                                <label className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-lg opacity-0 group-hover/edit-avatar:opacity-100 transition-opacity cursor-pointer">
+                                <label htmlFor={`bulk-upload-${pony.id}`} className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-lg opacity-0 group-hover/edit-avatar:opacity-100 transition-opacity cursor-pointer">
                                   <Upload className="w-3 h-3 text-white" />
                                   <input 
+                                    id={`bulk-upload-${pony.id}`}
+                                    name={`bulk-upload-${pony.id}`}
                                     type="file" 
                                     accept="image/*" 
                                     className="hidden" 
@@ -306,12 +317,15 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <input
+                                  id={`bulk-name-${pony.id}`}
+                                  name={`bulk-name-${pony.id}`}
                                   type="text"
                                   value={pony.name}
                                   onChange={(e) => onUpdatePony({ ...pony, name: e.target.value })}
                                   className="bg-transparent font-bold hover:border-b focus:outline-none focus:border-b w-28"
                                   style={{ color: theme.textColor }}
                                   placeholder="Pony Name"
+                                  aria-label={`Pony Name for ${pony.name}`}
                                 />
                                 <button
                                   onClick={() => onNavigateToPony(pony.id)}
@@ -323,12 +337,15 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                                 </button>
                               </div>
                               <input
+                                id={`bulk-location-${pony.id}`}
+                                name={`bulk-location-${pony.id}`}
                                 type="text"
                                 value={pony.location}
                                 onChange={(e) => onUpdatePony({ ...pony, location: e.target.value })}
                                 className="bg-transparent text-[10px] opacity-70 hover:border-b focus:outline-none w-24 block"
                                 style={{ color: theme.textColor }}
                                 placeholder="Location"
+                                aria-label={`Location for ${pony.name}`}
                               />
                             </div>
                           </div>
@@ -337,42 +354,54 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                         {/* Species & Element */}
                         <td className="py-2.5 px-3">
                           <input
+                            id={`bulk-species-${pony.id}`}
+                            name={`bulk-species-${pony.id}`}
                             type="text"
                             value={pony.species}
                             onChange={(e) => onUpdatePony({ ...pony, species: e.target.value })}
                             className="bg-transparent text-xs font-semibold border-b border-transparent focus:outline-none w-24 block mb-0.5"
                             style={{ color: theme.textColor }}
                             placeholder="Species"
+                            aria-label={`Species for ${pony.name}`}
                           />
                           <input
+                            id={`bulk-element-${pony.id}`}
+                            name={`bulk-element-${pony.id}`}
                             type="text"
                             value={pony.element}
                             onChange={(e) => onUpdatePony({ ...pony, element: e.target.value })}
                             className="bg-transparent text-[11px] opacity-70 border-b border-transparent focus:outline-none w-28 block"
                             style={{ color: theme.textColor }}
                             placeholder="Element"
+                            aria-label={`Element for ${pony.name}`}
                           />
                         </td>
 
                         {/* Love / Day */}
                         <td className="py-2.5 px-3">
                           <input
+                            id={`bulk-rate-${pony.id}`}
+                            name={`bulk-rate-${pony.id}`}
                             type="number"
                             min="0"
                             value={pony.loveRatePerDay}
                             onChange={(e) => onUpdatePony({ ...pony, loveRatePerDay: Number(e.target.value) || 0 })}
                             className="w-16 border rounded px-1.5 py-1 font-bold text-center focus:outline-none"
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                            aria-label={`Daily Love Rate for ${pony.name}`}
                           />
                         </td>
 
                         {/* Status */}
                         <td className="py-2.5 px-3">
                           <select
+                            id={`bulk-status-${pony.id}`}
+                            name={`bulk-status-${pony.id}`}
                             value={pony.status}
                             onChange={(e) => onUpdatePony({ ...pony, status: e.target.value })}
                             className="border rounded px-1.5 py-1 text-xs focus:outline-none"
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                            aria-label={`Status for ${pony.name}`}
                           >
                             {statuses.map((s) => (
                               <option key={s.id} value={s.id} style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>
@@ -388,11 +417,14 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                         {/* Set Start Date */}
                         <td className="py-2.5 px-3">
                           <input
+                            id={`bulk-startdate-${pony.id}`}
+                            name={`bulk-startdate-${pony.id}`}
                             type="date"
                             value={pony.startDate}
                             onChange={(e) => onUpdatePony({ ...pony, startDate: e.target.value, customDaysOverride: null })}
                             className="border rounded px-1.5 py-1 text-xs focus:outline-none"
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                            aria-label={`Start Date for ${pony.name}`}
                           />
                         </td>
 
@@ -400,6 +432,8 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                         <td className="py-2.5 px-3">
                           <div className="flex items-center gap-1">
                             <input
+                              id={`bulk-days-${pony.id}`}
+                              name={`bulk-days-${pony.id}`}
                               type="number"
                               min="0"
                               value={pony.customDaysOverride !== null && pony.customDaysOverride !== undefined ? pony.customDaysOverride : days}
@@ -409,6 +443,7 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                               }}
                               className="w-12 border rounded px-1 py-1 font-semibold text-center focus:outline-none"
                               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                              aria-label={`Total Days Active for ${pony.name}`}
                             />
                             <span className="opacity-70 text-[10px]" style={{ color: theme.textColor }}>d</span>
                           </div>
@@ -424,6 +459,8 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                         {/* OPTION TO SET WHICH PONY THAT LOVE IS GOING TO */}
                          <td className="py-2.5 px-3">
                           <select
+                            id={`bulk-recipient-${pony.id}`}
+                            name={`bulk-recipient-${pony.id}`}
                             value={pony.targetRecipientId || ''}
                             onChange={(e) =>
                               onUpdatePony({
@@ -433,6 +470,7 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                             }
                             className="w-36 border rounded px-2 py-1 text-xs focus:outline-none"
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                            aria-label={`Target Love Recipient for ${pony.name}`}
                           >
                             <option value="" style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>General Reservoir</option>
                             {ponies
@@ -448,11 +486,14 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                         {/* Admin Status Checkbox */}
                         <td className="py-2.5 px-3 text-center">
                           <input
+                            id={`bulk-admin-${pony.id}`}
+                            name={`bulk-admin-${pony.id}`}
                             type="checkbox"
                             checked={!!pony.isAdmin}
                             onChange={(e) => onTogglePonyAdmin(pony.id, e.target.checked)}
                             className="w-4 h-4 rounded text-amber-500 focus:ring-amber-500 cursor-pointer"
                             style={{ borderColor: effectiveBorderColor, backgroundColor: theme.bgColor }}
+                            aria-label={`Admin status for ${pony.name}`}
                           />
                         </td>
 
@@ -460,6 +501,8 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                         <td className="py-2.5 px-3 text-center">
                           <div className="flex items-center justify-center gap-1">
                             <input
+                              id={`bulk-payout-${pony.id}`}
+                              name={`bulk-payout-${pony.id}`}
                               type="number"
                               min="0"
                               max="100"
@@ -468,6 +511,7 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                               onChange={(e) => onUpdatePayout(pony.id, Number(e.target.value) || 0)}
                               className="w-16 border rounded px-1 py-1 font-bold text-center focus:outline-none"
                               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                              aria-label={`Reservoir Payout Percentage for ${pony.name}`}
                             />
                             <span className="opacity-70" style={{ color: theme.textColor }}>%</span>
                           </div>

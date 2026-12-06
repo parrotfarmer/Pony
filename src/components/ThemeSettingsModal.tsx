@@ -58,7 +58,10 @@ const SavedThemesSection: React.FC<SavedThemesSectionProps> = ({ isUnlocked }) =
 
       <div className={!isUnlocked ? 'opacity-50 pointer-events-none' : ''}>
         <form onSubmit={handleSave} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <label htmlFor="save-new-theme-name" className="sr-only">New Theme Name</label>
           <input
+            id="save-new-theme-name"
+            name="newThemeName"
             type="text"
             disabled={!isUnlocked}
             placeholder="Name your theme..."
@@ -290,11 +293,14 @@ const DeleteAccountSection: React.FC<{ onDeleted?: () => void }> = ({ onDeleted 
             </p>
             {needsPassword && hasPasswordProvider && (
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold block text-red-300">
+                <label htmlFor="delete-account-password" className="text-[11px] font-bold block text-red-300">
                   Enter your password to confirm deletion:
                 </label>
                 <input
+                  id="delete-account-password"
+                  name="password"
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Current password"
@@ -571,11 +577,14 @@ const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
     return '#ec4899';
   })();
 
+  const fieldId = `theme-color-${label.toLowerCase().replace(/[^a-z0-9]/g, '-')}`;
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
         <label 
-          className="text-[11px] font-bold block truncate"
+          htmlFor={fieldId}
+          className="text-[11px] font-bold block truncate cursor-pointer"
           style={{ color: theme.textColor ? `${theme.textColor}cc` : '#94a3b8' }}
         >
           {label}
@@ -595,6 +604,7 @@ const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
       >
         {/* Visible Swatch button that user can select for Color Wheel selection */}
         <label 
+          htmlFor={`${fieldId}-picker`}
           className="relative flex items-center justify-center shrink-0 cursor-pointer select-none group/swatch" 
           title={isUnlocked ? `Click swatch to open color wheel for ${label}` : "Unlock in the Exchange"}
         >
@@ -603,16 +613,21 @@ const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
             style={{ backgroundColor: value }}
           />
           <input
+            id={`${fieldId}-picker`}
+            name={`${fieldId}-picker`}
             type="color"
             disabled={!isUnlocked}
             value={hexPickerValue}
             onChange={(e) => onChange(e.target.value)}
             className="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+            aria-label={`${label} color picker`}
           />
         </label>
 
         {/* Text Input for direct Hex / Color string editing */}
         <input
+          id={fieldId}
+          name={fieldId}
           type="text"
           disabled={!isUnlocked}
           value={value}
@@ -620,6 +635,7 @@ const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
           className="flex-1 bg-transparent font-mono text-xs focus:outline-none uppercase tracking-wide"
           style={{ color: theme.textColor }}
           placeholder="#HEX"
+          aria-label={`${label} hex code`}
         />
       </div>
     </div>
@@ -842,12 +858,14 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="text-[11px] opacity-75 block" style={{ color: theme.textColor }}>
+              <label htmlFor="theme-network-bg-url" className="text-[11px] opacity-75 block" style={{ color: theme.textColor }}>
                 Upload or paste a custom background image for the network web view:
               </label>
 
               <div className={`flex items-center gap-2 ${!hasBgImagePerk ? 'opacity-50 pointer-events-none' : ''}`}>
                 <input
+                  id="theme-network-bg-url"
+                  name="networkBgUrl"
                   type="text"
                   placeholder="https://example.com/background.jpg"
                   value={bgInputUrl}
@@ -875,6 +893,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
 
               <div className="flex items-center gap-3 pt-1">
                 <label
+                  htmlFor="theme-network-bg-file"
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold border transition-all hover:opacity-80 ${!hasBgImagePerk ? 'opacity-50 pointer-events-none' : 'cursor-pointer'}`}
                   style={{
                     backgroundColor: theme.bgColor,
@@ -883,7 +902,15 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
                   }}
                 >
                   <span>Upload Image File</span>
-                  <input type="file" disabled={!hasBgImagePerk} accept="image/*" onChange={handleImageUpload} className="hidden" />
+                  <input
+                    id="theme-network-bg-file"
+                    name="networkBgFile"
+                    type="file"
+                    disabled={!hasBgImagePerk}
+                    accept="image/*"
+                    onChange={handleImageUpload}
+                    className="hidden"
+                  />
                 </label>
 
                 {theme.networkBgImage && (
@@ -981,10 +1008,13 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
               style={{ borderColor: effectiveBorderColor }}
             >
               <label 
+                htmlFor="theme-transparent-map-border"
                 className="flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer select-none hover:opacity-90"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
                 <input
+                  id="theme-transparent-map-border"
+                  name="transparentMapBorder"
                   type="checkbox"
                   checked={!!theme.transparentMapBorder}
                   onChange={(e) => updateTheme({ transparentMapBorder: e.target.checked })}
@@ -995,10 +1025,13 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
               </label>
 
               <label 
+                htmlFor="theme-transparent-all-borders"
                 className="flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer select-none hover:opacity-90"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
               >
                 <input
+                  id="theme-transparent-all-borders"
+                  name="transparentAllBorders"
                   type="checkbox"
                   checked={!!theme.transparentAllBorders}
                   onChange={(e) => updateTheme({ transparentAllBorders: e.target.checked })}
