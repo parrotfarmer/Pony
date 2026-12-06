@@ -262,13 +262,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return false;
     } catch (err: any) {
-      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
-        // User intentionally closed the popup — do not treat as an error
+      if (
+        err?.code === 'auth/popup-closed-by-user' || 
+        err?.code === 'auth/cancelled-popup-request' ||
+        (typeof err?.message === 'string' && err.message.includes('window.closed'))
+      ) {
         return false;
       }
-      if (err?.code !== 'auth/user-cancelled') {
-        console.error('Google Sign In Popup Error:', err);
-      }
+      console.error('Google Sign In Popup Error:', err);
       throw err;
     }
   };

@@ -30,13 +30,8 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-if (typeof window !== 'undefined') {
-  getDocFromServer(doc(dbInstance, 'ponies', 'connection_check')).catch((error) => {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.', error);
-    }
-  });
-}
+// Removed background connection check ping on app startup
+
 
 export enum OperationType {
   CREATE = 'create',
