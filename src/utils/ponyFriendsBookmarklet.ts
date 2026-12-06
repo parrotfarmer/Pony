@@ -68,6 +68,12 @@ export function buildPonyFriendsBookmarklet({
 
   const scriptBody = `(function(a,u){
 var CFG=${JSON.stringify(config)};
+if(CFG.appOrigin&&CFG.appOrigin.indexOf("parrotfarmer.github.io")>=0){
+  CFG.appOrigin="https://ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app";
+  CFG.addFriendUrl=CFG.appOrigin+"/api/add-friend";
+  CFG.removeFriendUrl=CFG.appOrigin+"/api/remove-friend";
+  CFG.registeredPoniesUrl=CFG.appOrigin+"/api/registered-ponies";
+}
 function c(T){return u.getElementById(T);}
 function J(T){return u.createElement(T);}
 try{
@@ -1053,53 +1059,39 @@ function F(t){
   }
 }
 function syncRegisteredPonies(){
-  var syncUrl=CFG.registeredPoniesUrl;
-  var reqHeaders={};
-  if(CFG.syncToken){
-    reqHeaders["X-Sync-Token"]=CFG.syncToken;
+  var urls=[CFG.registeredPoniesUrl];
+  if(CFG.registeredPoniesUrl.indexOf("ais-dev-")<0&&CFG.registeredPoniesUrl.indexOf("ais-pre-")<0){
+    urls.push("https://ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app/api/registered-ponies");
+    urls.push("https://ais-pre-lmhozculahikynaealplvb-37470597442.us-east1.run.app/api/registered-ponies");
   }
-  fetch(syncUrl,{method:"GET",mode:"cors",headers:reqHeaders}).then(function(res){
-    if(!res.ok)throw new Error("HTTP "+res.status);
-    return res.json();
-  }).then(function(data){
-    if(!data)return;
-    if(typeof data.todayStr==="string"&&data.todayStr){
-      a.__ptServerToday=data.todayStr;
+  var tryIdx=0;
+  function runAttempt(){
+    if(tryIdx>=urls.length)return;
+    var syncUrl=urls[tryIdx++];
+    var reqHeaders={};
+    if(CFG.syncToken){
+      reqHeaders["X-Sync-Token"]=CFG.syncToken;
     }
-    if(Array.isArray(data.ponies)){
-      indexRegistered(data.ponies);
-      $("registeredPonies",a.__ptRP);
-    }
-    if(Array.isArray(data.connectedPonyIds)){
-      indexConnected(data.connectedPonyIds);
-      $("connectedPonies",a.__ptCP);
-      syncConnectedPoniesToFriendsList(data.connectedPonyIds);
-    }
-    if(data.theme&&typeof data.theme==="object"){
-      applyTheme(data.theme);
-    }
-    syncSavedFriendsToPonyNetwork();
-    var l=c("pt-friends-only-modal");
-    if(l&&l.style.display!=="none"){
-      var le=c("pt-fo-list-items"),atBottom=q(le),fromBottom=le?le.scrollHeight-le.scrollTop:0;
-      w();
-      if(le&&!atBottom){le.scrollTop=Math.max(0,le.scrollHeight-fromBottom);z=!1;C=le.scrollTop;}
-    }
-  }).catch(function(){
-    if(!CFG.firestoreProjectId)return;
-    var fUrl="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(CFG.firestoreProjectId)+"/databases/"+encodeURIComponent(CFG.firestoreDbId||"(default)")+"/documents/ponies?pageSize=500"+(CFG.firestoreApiKey?"&key="+encodeURIComponent(CFG.firestoreApiKey):"");
-    fetch(fUrl).then(function(r){return r.ok?r.json():null;}).then(function(d){
-      if(!d||!Array.isArray(d.documents))return;
-      var parsed=[];
-      for(var i=0;i<d.documents.length;i++){
-        var docItem=d.documents[i],fields=docItem.fields||{};
-        var pid=(fields.id&&fields.id.stringValue)||(docItem.name||"").split("/").pop()||"";
-        var pname=(fields.name&&fields.name.stringValue)||"";
-        if(pid&&pname)parsed.push({id:pid,name:pname});
+    fetch(syncUrl,{method:"GET",mode:"cors",headers:reqHeaders}).then(function(res){
+      if(!res.ok)throw new Error("HTTP "+res.status);
+      return res.json();
+    }).then(function(data){
+      if(!data)throw new Error("Empty data");
+      if(typeof data.todayStr==="string"&&data.todayStr){
+        a.__ptServerToday=data.todayStr;
       }
-      indexRegistered(parsed);
-      $("registeredPonies",a.__ptRP);
-      if(a.__ptCP){syncConnectedPoniesToFriendsList(Object.keys(a.__ptCP));}
+      if(Array.isArray(data.ponies)){
+        indexRegistered(data.ponies);
+        $("registeredPonies",a.__ptRP);
+      }
+      if(Array.isArray(data.connectedPonyIds)){
+        indexConnected(data.connectedPonyIds);
+        $("connectedPonies",a.__ptCP);
+        syncConnectedPoniesToFriendsList(data.connectedPonyIds);
+      }
+      if(data.theme&&typeof data.theme==="object"){
+        applyTheme(data.theme);
+      }
       syncSavedFriendsToPonyNetwork();
       var l=c("pt-friends-only-modal");
       if(l&&l.style.display!=="none"){
@@ -1107,8 +1099,11 @@ function syncRegisteredPonies(){
         w();
         if(le&&!atBottom){le.scrollTop=Math.max(0,le.scrollHeight-fromBottom);z=!1;C=le.scrollTop;}
       }
-    }).catch(function(){});
-  });
+    }).catch(function(){
+      runAttempt();
+    });
+  }
+  runAttempt();
 }
 function sendFriendSync(username,rp,color){
   if(!rp||!rp.id)return;
