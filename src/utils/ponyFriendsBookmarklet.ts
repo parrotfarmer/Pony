@@ -1058,12 +1058,25 @@ function F(t){
     })();
   }
 }
+function canUseFetchForUrl(targetUrl){
+  try{
+    if(!targetUrl)return !1;
+    var parsed=new URL(targetUrl,a.location.href);
+    if(parsed.origin===a.location.origin)return !0;
+    var host=(a.location&&a.location.hostname||"").toLowerCase();
+    if(host!=="pony.town"&&!host.endsWith(".pony.town"))return !0;
+    var targetHost=parsed.hostname.toLowerCase();
+    return targetHost==="pony.town"||targetHost.endsWith(".pony.town");
+  }catch(e){return !1;}
+}
 function syncRegisteredPonies(){
-  var urls=[CFG.registeredPoniesUrl];
+  var rawUrls=[CFG.registeredPoniesUrl];
   if(CFG.registeredPoniesUrl.indexOf("ais-dev-")<0&&CFG.registeredPoniesUrl.indexOf("ais-pre-")<0){
-    urls.push("https://ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app/api/registered-ponies");
-    urls.push("https://ais-pre-lmhozculahikynaealplvb-37470597442.us-east1.run.app/api/registered-ponies");
+    rawUrls.push("https://ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app/api/registered-ponies");
+    rawUrls.push("https://ais-pre-lmhozculahikynaealplvb-37470597442.us-east1.run.app/api/registered-ponies");
   }
+  var urls=rawUrls.filter(canUseFetchForUrl);
+  if(urls.length===0)return;
   var tryIdx=0;
   function runAttempt(){
     if(tryIdx>=urls.length)return;
@@ -1120,10 +1133,18 @@ function sendFriendSync(username,rp,color){
     $("connectedPonies",a.__ptCP);
   }
   var scheduleRefresh=function(){
+    if(!canUseFetchForUrl(CFG.registeredPoniesUrl))return;
     setTimeout(syncRegisteredPonies,2000);
     setTimeout(syncRegisteredPonies,5000);
   };
   var beaconUrl=K+"?"+(CFG.syncToken?"token="+encodeURIComponent(CFG.syncToken)+"&":"")+"username="+encodeURIComponent(username)+"&targetPonyId="+encodeURIComponent(rp.id)+"&color="+encodeURIComponent(color||"#ec4899")+"&timestamp="+Date.now();
+  if(!canUseFetchForUrl(K)){
+    try{
+      var img0=new Image();
+      img0.src=beaconUrl;
+    }catch(e){}
+    return;
+  }
   try{
     var syncHeaders={"Content-Type":"application/json"};
     if(CFG.syncToken){syncHeaders["X-Sync-Token"]=CFG.syncToken;}
@@ -1154,6 +1175,14 @@ function sendFriendSync(username,rp,color){
 function sendFriendRemoveSync(username,rp){
   if(!CFG.syncToken||!CFG.removeFriendUrl)return;
   var targetId=rp?rp.id:"";
+  var rmBeaconUrl=CFG.removeFriendUrl+"?token="+encodeURIComponent(CFG.syncToken)+"&username="+encodeURIComponent(username)+"&targetPonyId="+encodeURIComponent(targetId)+"&timestamp="+Date.now();
+  if(!canUseFetchForUrl(CFG.removeFriendUrl)){
+    try{
+      var img0=new Image();
+      img0.src=rmBeaconUrl;
+    }catch(e){}
+    return;
+  }
   var payload={
     token:CFG.syncToken,
     sourcePonyId:CFG.sourcePonyId||"",
@@ -1173,7 +1202,7 @@ function sendFriendRemoveSync(username,rp){
     }).catch(function(){
       try{
         var img=new Image();
-        img.src=CFG.removeFriendUrl+"?token="+encodeURIComponent(CFG.syncToken)+"&username="+encodeURIComponent(username)+"&targetPonyId="+encodeURIComponent(targetId)+"&timestamp="+Date.now();
+        img.src=rmBeaconUrl;
       }catch(e){}
     });
   }catch(err){}
