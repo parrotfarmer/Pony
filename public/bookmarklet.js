@@ -1,5 +1,5 @@
-(function(a,u){
-var CFG = a.__PT_CFG || {
+(function(a,u,C0){
+var CFG = C0 || a.__PT_CFG || {
   appOrigin: "",
   profileBaseUrl: "https://parrotfarmer.github.io/Pony/",
   addFriendUrl: "",
@@ -841,7 +841,7 @@ function openPtLogModal(noticeMsg,defaultName,pendingFile){
   p.innerHTML=
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">'+
       '<span style="font-size:13px;font-weight:bold;color:'+th.textColor+';display:flex;align-items:center;gap:4px;"><span>&#128193;</span> PT Log</span>'+
-      '<button id="pt-fo-log-close" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">&#2715;</button>'+
+      '<button id="pt-fo-log-close" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">\u2715</button>'+
     '</div>'+
     statusLine+
     '<div style="display:flex;flex-direction:column;gap:2px;margin-bottom:5px;">'+
@@ -1350,7 +1350,7 @@ function confirmRemoveFriendPopup(username,lowerKey,e){
     p.innerHTML=
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">'+
         '<span style="font-size:13px;font-weight:bold;color:'+th.textColor+';">Remove Friend (1/2)</span>'+
-        '<button id="pt-fo-confirm-close" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">&#2715;</button>'+
+        '<button id="pt-fo-confirm-close" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">\u2715</button>'+
       '</div>'+
       '<div style="font-size:12px;color:'+th.textColor+';opacity:0.9;margin-bottom:7px;line-height:1.3;">Remove <strong>'+H(username)+'</strong> from your Friends list?</div>'+
       '<div style="display:flex;justify-content:flex-end;gap:4px;">'+
@@ -1366,7 +1366,7 @@ function confirmRemoveFriendPopup(username,lowerKey,e){
     p.innerHTML=
       '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">'+
         '<span style="font-size:13px;font-weight:bold;color:#f87171;">Final Confirmation (2/2)</span>'+
-        '<button id="pt-fo-confirm-close" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">&#2715;</button>'+
+        '<button id="pt-fo-confirm-close" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">\u2715</button>'+
       '</div>'+
       '<div style="font-size:12px;color:'+th.textColor+';opacity:0.9;margin-bottom:7px;line-height:1.3;">Are you sure you want to permanently remove <strong>'+H(username)+'</strong> from Friends and clear their message highlight?</div>'+
       '<div style="display:flex;justify-content:flex-end;gap:4px;">'+
@@ -1440,7 +1440,7 @@ function ut(t,e){
   p.innerHTML=
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">'+
       '<span style="font-size:13px;font-weight:bold;color:'+th.textColor+';display:flex;align-items:center;gap:4px;"><span>\u{1F984}</span> '+(rp?"Pony Network Friend":"Add Friend")+'</span>'+
-      '<button id="pt-fo-popup-close-x" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">&#2715;</button>'+
+      '<button id="pt-fo-popup-close-x" style="background:transparent;border:none;color:'+th.textColor+';opacity:0.75;font-size:14px;cursor:pointer;padding:0;line-height:1;" title="Close">\u2715</button>'+
     '</div>'+
     '<div style="font-size:12px;color:'+th.textColor+';opacity:0.9;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+(isFriended?'<strong>'+H(t.username)+'</strong> is in Friends':'Add <strong>'+H(t.username)+'</strong> to Friends?')+'</div>'+
     regBanner+
@@ -1696,7 +1696,7 @@ function Z(t,fromDeferred){
           }else{
             var oIdx=o?e.indexOf(o):-1;
             s=oIdx>=0?e.slice(oIdx+o.length):e.replace(o,"");
-            s=s.replace(/^[:\\]\s+/,"").trim();
+            s=s.replace(/^[:\]\s]+/,"").trim();
             var g=e.match(/(\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM|am|pm)?)/i),p=g?g[1].trim():"";
             p&&s.startsWith(p)&&(s=s.slice(p.length).trim());
           }

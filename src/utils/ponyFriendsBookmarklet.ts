@@ -1,4 +1,5 @@
 import firebaseConfig from '../../firebase-applet-config.json';
+import { PONY_FRIENDS_BOOKMARKLET_RUNNER } from './bookmarkletRunner';
 
 export interface BookmarkletRegisteredPony {
   id: string;
@@ -66,6 +67,12 @@ export function buildPonyFriendsBookmarklet({
     },
   };
 
-  // Return a super clean, short bookmarklet URL that loads the script from GitHub Pages with config passed via window
-  return `javascript:(function(){window.__PT_CFG=${JSON.stringify(config)};var d=document,s=d.createElement('script');s.src='https://parrotfarmer.github.io/Pony/bookmarklet.js?t='+Date.now();d.body.appendChild(s);})();`;
+  // Run inline in the javascript: URI so pony.town's script-src-elem CSP cannot block external script tags,
+  // using minified code + minimal URI encoding (encodeURI + # escape) to keep the URL as short as possible.
+  const configJson = JSON.stringify(config)
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+  const scriptBody = `${PONY_FRIENDS_BOOKMARKLET_RUNNER}(window,document,${configJson});`;
+
+  return `javascript:${encodeURI(scriptBody).replace(/#/g, '%23')}`;
 }
