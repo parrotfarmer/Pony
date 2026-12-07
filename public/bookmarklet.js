@@ -1,9 +1,8 @@
-(function() {
+(function () {
   var a = window, u = document;
-  if (a.__ptInitialized) {
-    if (typeof a.__ptToggleModal === 'function') {
-      a.__ptToggleModal();
-    }
+  if (a.__ptInitialized && c('pt-friends-only-modal')) {
+    var m = c('pt-friends-only-modal');
+    m.style.display = m.style.display === 'none' ? 'flex' : 'none';
     return;
   }
   a.__ptInitialized = true;
@@ -34,7 +33,7 @@
   };
 
   var xt = 'pt-friends-db', S = 'store', j = null, x = null;
-  var O = false, I = false, X = null, h = 'all', z = true, C = 0;
+  var O = false, I = false, X = null, h = 'friends', z = true, C = 0;
   var K = CFG.addFriendUrl || (CFG.appOrigin ? CFG.appOrigin + '/api/add-friend' : '');
 
   a.__ptCF = [];
@@ -125,7 +124,7 @@
   }
 
   function normName(v) { return String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
-  
+
   function indexRegistered(arr) {
     if (!Array.isArray(arr)) return;
     for (var i = 0; i < arr.length; i++) {
@@ -155,7 +154,6 @@
   indexConnected(CFG.connectedPonyIds);
   applyTheme(CFG.theme);
 
-  // Initialize IndexedDB & UI Modal logic
   function tt() {
     return j || (j = new Promise(function(t, e) {
       try {
@@ -191,15 +189,19 @@
     }).catch(function() { return false; });
   }
 
-  // Load saved state and render main UI
-  Y('addedFriends').then(function(res) {
-    if (Array.isArray(res)) a.__ptAF = res;
-  });
-  Y('friends').then(function(res) {
-    if (Array.isArray(res)) a.__ptCF = res;
+  // Load persistent state from IndexedDB
+  Promise.all([
+    Y('friends').then(function(res) { if (Array.isArray(res)) a.__ptCF = res; }),
+    Y('addedFriends').then(function(res) { if (Array.isArray(res)) a.__ptAF = res; }),
+    Y('highlightedFriends').then(function(res) { if (res && typeof res === 'object') a.__ptHF = res; }),
+    Y('notifSettings').then(function(res) { if (res && typeof res === 'object') a.__ptNS = res; }),
+    Y('dirHandle').then(function(res) { if (res) x = res; }),
+    Y('logFolderName').then(function(res) { if (res) a.__ptLogName = res; })
+  ]).then(function() {
+    createTriggerButton();
+    L();
   });
 
-  // Create floating trigger button on pony.town
   function createTriggerButton() {
     if (c('pt-friends-trigger')) return;
     var btn = J('button');
@@ -207,9 +209,7 @@
     var th = T();
     btn.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483646;background:' + th.buttonColor + ';color:' + th.buttonTextColor + ';border:1px solid ' + th.borderColor + ';border-radius:24px;padding:8px 16px;font-weight:bold;font-size:13px;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,0.3);font-family:system-ui,-apple-system,sans-serif;display:flex;align-items:center;gap:6px;';
     btn.innerHTML = '<span>🦄</span> Pony Friends (' + (a.__ptAF.length || 0) + ')';
-    btn.onclick = function() {
-      toggleModal();
-    };
+    btn.onclick = function() { toggleModal(); };
     (u.body || u.documentElement).appendChild(btn);
   }
 
@@ -234,77 +234,193 @@
     var th = T();
     var modal = J('div');
     modal.id = 'pt-friends-only-modal';
-    modal.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:420px;height:520px;max-width:90vw;max-height:90vh;background:var(--pt-bg);border:2px solid var(--pt-border);border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,0.85);z-index:2147483647;display:flex;flex-direction:column;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;box-sizing:border-box;color:var(--pt-text);';
-    
+    modal.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:440px;height:560px;max-width:90vw;max-height:90vh;background:var(--pt-bg);border:2px solid var(--pt-border);border-radius:14px;box-shadow:0 16px 48px rgba(0,0,0,0.85);z-index:2147483647;display:flex;flex-direction:column;font-family:system-ui,-apple-system,sans-serif;overflow:hidden;box-sizing:border-box;color:var(--pt-text);';
+
     modal.innerHTML =
-      '<div id="pt-fo-header" style="padding:12px 16px;border-bottom:1px solid var(--pt-border);display:flex;align-items:center;justify-content:space-between;">' +
+      '<div id="pt-fo-header" style="padding:14px 18px;border-bottom:1px solid var(--pt-border);display:flex;align-items:center;justify-content:space-between;">' +
         '<div style="font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px;"><span>🦄</span> Pony Friends Network</div>' +
-        '<button id="pt-fo-close" style="background:transparent;border:none;color:var(--pt-text);font-size:18px;cursor:pointer;padding:0;line-height:1;">✕</button>' +
+        '<div style="display:flex;gap:8px;align-items:center;">' +
+          '<button id="pt-fo-backup-btn" class="pt-fo-btn-secondary" style="padding:3px 8px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">PT Log</button>' +
+          '<button id="pt-fo-close" style="background:transparent;border:none;color:var(--pt-text);font-size:18px;cursor:pointer;padding:0;line-height:1;">✕</button>' +
+        '</div>' +
       '</div>' +
-      '<div id="pt-fo-tabs" style="display:flex;padding:8px 16px;gap:8px;border-bottom:1px solid var(--pt-border);">' +
+      '<div id="pt-fo-tabs" style="display:flex;padding:10px 18px;gap:8px;border-bottom:1px solid var(--pt-border);">' +
         '<button id="pt-fo-tab-friends" class="pt-fo-btn-primary" style="flex:1;padding:6px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;">Saved Friends (' + a.__ptAF.length + ')</button>' +
         '<button id="pt-fo-tab-all" class="pt-fo-btn-secondary" style="flex:1;padding:6px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;">Captured (' + a.__ptCF.length + ')</button>' +
       '</div>' +
-      '<div style="padding:10px 16px;border-bottom:1px solid var(--pt-border);display:flex;gap:8px;">' +
-        '<input id="pt-fo-search" type="text" placeholder="Search ponies..." style="flex:1;background:transparent;color:var(--pt-text);border:1px solid var(--pt-border);padding:6px 10px;border-radius:6px;font-size:12px;outline:none;" />' +
+      '<div style="padding:10px 18px;border-bottom:1px solid var(--pt-border);display:flex;gap:8px;">' +
+        '<input id="pt-fo-search" type="text" placeholder="Search friends..." style="flex:1;background:transparent;color:var(--pt-text);border:1px solid var(--pt-border);padding:6px 10px;border-radius:6px;font-size:12px;outline:none;" />' +
+        '<button id="pt-fo-add-btn" class="pt-fo-btn-primary" style="padding:6px 12px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;">+ Add</button>' +
       '</div>' +
-      '<div id="pt-fo-list-items" style="flex:1;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px;"></div>' +
-      '<div style="padding:10px 16px;border-top:1px solid var(--pt-border);display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:0.8;">' +
-        '<span>Connected to Pony Town</span>' +
-        '<button id="pt-fo-sync-btn" class="pt-fo-btn-primary" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">Sync Now</button>' +
+      '<div id="pt-fo-list-items" style="flex:1;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:8px;"></div>' +
+      '<div style="padding:10px 18px;border-top:1px solid var(--pt-border);display:flex;justify-content:space-between;align-items:center;font-size:11px;opacity:0.8;">' +
+        '<span>Pony Town Online Tracker</span>' +
+        '<button id="pt-fo-settings-btn" class="pt-fo-btn-secondary" style="padding:4px 10px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;">Settings</button>' +
       '</div>';
 
     (u.body || u.documentElement).appendChild(modal);
 
     c('pt-fo-close').onclick = function() { modal.style.display = 'none'; };
-    c('pt-fo-sync-btn').onclick = function() {
-      fetchRegisteredPonies();
-      alert('Pony list synced successfully!');
-    };
+    c('pt-fo-tab-friends').onclick = function() { h = 'friends'; renderList(); updateTabs(); };
+    c('pt-fo-tab-all').onclick = function() { h = 'all'; renderList(); updateTabs(); };
+    c('pt-fo-search').oninput = function() { renderList(); };
+    c('pt-fo-add-btn').onclick = function() { openAddFriendPrompt(); };
+    c('pt-fo-backup-btn').onclick = function() { openPtLogModal(); };
 
     renderList();
+    L();
+  }
+
+  function updateTabs() {
+    var tf = c('pt-fo-tab-friends'), ta = c('pt-fo-tab-all');
+    if (!tf || !ta) return;
+    tf.className = h === 'friends' ? 'pt-fo-btn-primary' : 'pt-fo-btn-secondary';
+    ta.className = h === 'all' ? 'pt-fo-btn-primary' : 'pt-fo-btn-secondary';
+    tf.textContent = 'Saved Friends (' + a.__ptAF.length + ')';
+    ta.textContent = 'Captured (' + a.__ptCF.length + ')';
   }
 
   function renderList() {
     var listEl = c('pt-fo-list-items');
     if (!listEl) return;
+    var query = (c('pt-fo-search')?.value || '').trim().toLowerCase();
     listEl.innerHTML = '';
     var items = h === 'friends' ? a.__ptAF : a.__ptCF;
-    if (items.length === 0) {
-      listEl.innerHTML = '<div style="text-align:center;padding:24px;opacity:0.6;font-size:13px;">No ponies found here yet. Explore pony.town to capture or add friends!</div>';
+    var filtered = items.filter(function(item) {
+      var name = item.username || item.name || '';
+      return !query || name.toLowerCase().indexOf(query) >= 0;
+    });
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = '<div style="text-align:center;padding:32px;opacity:0.6;font-size:13px;">No ponies found.</div>';
       return;
     }
-    for (var i = 0; i < items.length; i++) {
-      var item = items[i];
-      var name = item.username || item.name || 'Unknown Pony';
+
+    for (var i = 0; i < filtered.length; i++) {
+      var item = filtered[i];
+      var name = item.username || item.name || 'Unknown';
       var row = J('div');
       row.className = 'pt-fo-row';
-      row.style.cssText = 'padding:8px 12px;border-radius:8px;display:flex;align-items:center;justify-content:space-between;font-size:13px;';
-      row.innerHTML =
-        '<div style="display:flex;align-items:center;gap:8px;">' +
-          '<span style="font-size:15px;">🦄</span>' +
-          '<span style="font-weight:bold;">' + H(name) + '</span>' +
-        '</div>' +
-        '<div style="font-size:11px;opacity:0.7;">Online</div>';
+      row.style.cssText = 'padding:10px 14px;border-radius:8px;display:flex;align-items:center;justify-content:space-between;font-size:13px;';
+
+      var left = J('div');
+      left.style.cssText = 'display:flex;align-items:center;gap:10px;';
+      left.innerHTML = '<span style="font-size:16px;">🦄</span><span style="font-weight:bold;">' + H(name) + '</span>';
+
+      var right = J('div');
+      right.style.cssText = 'display:flex;gap:6px;align-items:center;';
+
+      if (h === 'friends') {
+        var removeBtn = J('button');
+        removeBtn.className = 'pt-fo-btn-secondary';
+        removeBtn.style.cssText = 'padding:4px 8px;border-radius:5px;font-size:11px;cursor:pointer;';
+        removeBtn.textContent = 'Remove';
+        removeBtn.onclick = (function(n) {
+          return function() {
+            a.__ptAF = a.__ptAF.filter(function(x) { return x.username !== n; });
+            $('addedFriends', a.__ptAF);
+            updateTriggerBadge();
+            renderList();
+            updateTabs();
+          };
+        })(name);
+        right.appendChild(removeBtn);
+      } else {
+        var addFavBtn = J('button');
+        addFavBtn.className = 'pt-fo-btn-primary';
+        addFavBtn.style.cssText = 'padding:4px 8px;border-radius:5px;font-size:11px;cursor:pointer;';
+        addFavBtn.textContent = 'Save';
+        addFavBtn.onclick = (function(n) {
+          return function() {
+            if (!a.__ptAF.some(function(x) { return x.username === n; })) {
+              a.__ptAF.push({ username: n, timestamp: Date.now() });
+              $('addedFriends', a.__ptAF);
+              updateTriggerBadge();
+              renderList();
+              updateTabs();
+            }
+          };
+        })(name);
+        right.appendChild(addFavBtn);
+      }
+
+      row.appendChild(left);
+      row.appendChild(right);
       listEl.appendChild(row);
     }
   }
 
-  function fetchRegisteredPonies() {
-    if (!CFG.registeredPoniesUrl) return;
-    fetch(CFG.registeredPoniesUrl, { method: 'GET', mode: 'cors' })
-      .then(function(res) { return res.json(); })
-      .then(function(data) {
-        if (data && Array.isArray(data.ponies)) {
-          indexRegistered(data.ponies);
-        }
-      })
-      .catch(function() {});
+  function openAddFriendPrompt() {
+    var name = prompt('Enter pony name to add to saved friends:');
+    if (name && name.trim()) {
+      var clean = name.trim();
+      if (!a.__ptAF.some(function(x) { return x.username.toLowerCase() === clean.toLowerCase(); })) {
+        a.__ptAF.push({ username: clean, timestamp: Date.now() });
+        $('addedFriends', a.__ptAF);
+        updateTriggerBadge();
+        renderList();
+        updateTabs();
+      }
+    }
   }
 
-  // Chat observer to capture online friends
+  function L() {
+    var t = c('pt-fo-backup-btn');
+    var logLabel = a.__ptLogName || (x && x.name) || 'PT Log';
+    if (t) {
+      if (!x) {
+        t.textContent = 'PT Log';
+        t.style.background = '#d97706';
+        t.title = 'Open PT Log menu to set folder and save';
+      } else {
+        t.textContent = logLabel.length > 11 ? logLabel.slice(0, 10) + '...' : logLabel;
+        t.style.background = '#059669';
+      }
+    }
+  }
+
+  function openPtLogModal() {
+    var prevLog = c('pt-fo-log-popup'); prevLog && prevLog.remove();
+    var th = T();
+    var p = J('div');
+    p.id = 'pt-fo-log-popup';
+    p.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:360px;background:var(--pt-bg);border:2px solid var(--pt-border);border-radius:12px;padding:14px;box-shadow:0 16px 48px rgba(0,0,0,0.85);color:' + th.textColor + ';z-index:2147483647;font-family:system-ui,-apple-system,sans-serif;';
+    
+    p.innerHTML =
+      '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">' +
+        '<span style="font-size:14px;font-weight:bold;">📁 PT Log Folder Backup</span>' +
+        '<button id="pt-fo-log-close" style="background:transparent;border:none;color:var(--pt-text);font-size:16px;cursor:pointer;">✕</button>' +
+      '</div>' +
+      '<div style="font-size:12px;opacity:0.8;margin-bottom:12px;">Link a local folder to automatically backup your saved friends JSON and text logs.</div>' +
+      '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+        '<button id="pt-fo-log-pick" class="pt-fo-btn-primary" style="padding:6px 12px;border-radius:6px;font-size:12px;font-weight:bold;cursor:pointer;">Choose Folder</button>' +
+      '</div>';
+
+    (u.body || u.documentElement).appendChild(p);
+    c('pt-fo-log-close').onclick = function() { p.remove(); };
+    c('pt-fo-log-pick').onclick = async function() {
+      if (typeof a.showDirectoryPicker !== 'function') {
+        alert('Directory Picker is not supported in this browser.');
+        return;
+      }
+      try {
+        var picked = await a.showDirectoryPicker({ id: 'pt-log', mode: 'readwrite' });
+        x = picked;
+        a.__ptLogName = picked.name;
+        await $('dirHandle', picked);
+        await $('logFolderName', picked.name);
+        L();
+        p.remove();
+        alert('PT Log folder linked: ' + picked.name);
+      } catch (err) {
+        if (err && err.name !== 'AbortError') alert('Could not link folder.');
+      }
+    };
+  }
+
+  // Chat observation
   function initChatObserver() {
-    var observer = new MutationObserver(function(mutations) {
+    var obs = new MutationObserver(function(mutations) {
       for (var i = 0; i < mutations.length; i++) {
         var added = mutations[i].addedNodes;
         for (var j = 0; j < added.length; j++) {
@@ -317,7 +433,7 @@
                 var exists = a.__ptCF.some(function(p) { return p.username === uname; });
                 if (!exists) {
                   a.__ptCF.unshift({ username: uname, timestamp: Date.now() });
-                  if (a.__ptCF.length > 200) a.__ptCF.pop();
+                  if (a.__ptCF.length > 300) a.__ptCF.pop();
                   $('friends', a.__ptCF);
                   updateTriggerBadge();
                 }
@@ -327,12 +443,10 @@
         }
       }
     });
-    observer.observe(u.body || u.documentElement, { childList: true, subtree: true });
+    obs.observe(u.body || u.documentElement, { childList: true, subtree: true });
   }
 
-  createTriggerButton();
-  initSideObserver: try { initChatObserver(); } catch(e) {}
-  fetchRegisteredPonies();
+  try { initChatObserver(); } catch (e) {}
 
-  console.log('Pony Friends bookmarklet loaded successfully.');
+  console.log('Pony Friends bookmarklet script initialized successfully.');
 })();
