@@ -74,5 +74,5 @@ export function buildPonyFriendsBookmarklet({
     .replace(/\u2029/g, '\\u2029');
   const scriptBody = `${PONY_FRIENDS_BOOKMARKLET_RUNNER}(window,document,${configJson});`;
 
-  return `javascript:${encodeURI(scriptBody).replace(/#/g, '%23')}`;
+  return `javascript:${encodeURI(scriptBody).replace(/#/g, '%23').replace(/\?/g, '%3F')}`;
 }
