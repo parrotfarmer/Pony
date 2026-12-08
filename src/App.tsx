@@ -2497,6 +2497,26 @@ export default function App() {
     );
   }, [user, persistAccruedBalancesToFirestore]);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let meta = document.querySelector('meta[name="theme-color"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.setAttribute('name', 'theme-color');
+      document.head.appendChild(meta);
+    }
+    meta.setAttribute('content', theme.bgColor || '#0c0a1d');
+
+    if (isPopupMode) {
+      document.title = fullDetailPony ? `${fullDetailPony.name} — Pony Profile` : 'Pony Profile';
+      document.documentElement.style.backgroundColor = theme.bgColor;
+      document.body.style.backgroundColor = theme.bgColor;
+      return () => {
+        document.title = 'Pony Network';
+      };
+    }
+  }, [isPopupMode, fullDetailPony?.name, theme.bgColor]);
+
   const hasBelowFoldSections = isAdmin || hasMagicAndAccountingAccess(currentUserPony, statuses, isAdmin);
 
   if (isPopupMode) {
