@@ -1925,7 +1925,7 @@ export default function App() {
   const lastSyncedDirectorySigRef = useRef('');
   const syncPoniesBackoffUntilRef = useRef(0);
   useEffect(() => {
-    if (!hasBackendSyncServer()) return;
+    if (isPopupMode || !hasBackendSyncServer()) return;
     if (!user || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
     if (Date.now() < syncPoniesBackoffUntilRef.current) return;
 
@@ -2017,7 +2017,7 @@ export default function App() {
     }, 800);
 
     return () => clearTimeout(timer);
-  }, [user, isFirestorePoniesReady, isFirestoreConnsReady, ponies, connections, currentUserPony, dailyFreeGifts, theme]);
+  }, [isPopupMode, user, isFirestorePoniesReady, isFirestoreConnsReady, ponies, connections, currentUserPony, dailyFreeGifts, theme]);
 
   // Automatically connect registered ponies & apply daily free gifts confirmed via the Pony Friends bookmarklet
   const handleCreateConnectionRef = useRef(handleCreateConnection);
@@ -2554,12 +2554,15 @@ export default function App() {
   const hasBelowFoldSections = isAdmin || hasMagicAndAccountingAccess(currentUserPony, statuses, isAdmin);
 
   if (isPopupMode) {
+    const popupTransparentBorders = Boolean(theme.transparentAllBorders || theme.bookmarkletTransparentBorders);
+    const popupBorderColor = popupTransparentBorders ? 'transparent' : theme.borderColor;
     return (
       <div
         className="h-[100dvh] w-full overflow-hidden relative flex flex-col selection:bg-pink-500 selection:text-white"
         style={{
           backgroundColor: theme.bgColor,
           color: theme.textColor,
+          fontFamily: 'system-ui, -apple-system, sans-serif',
         }}
       >
         {fullDetailPony ? (
@@ -2591,8 +2594,15 @@ export default function App() {
             onSendLoveTransfer={handleSendLoveTransfer}
           />
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-4 text-center gap-3">
-            <p className="text-xs font-semibold opacity-80">
+          <div
+            className="flex-1 m-1.5 rounded-[12px] border-2 theme-border-hover flex flex-col items-center justify-center p-4 text-center gap-3 shadow-2xl"
+            style={{
+              backgroundColor: theme.bgColor,
+              color: theme.textColor,
+              borderColor: popupBorderColor,
+            }}
+          >
+            <p className="text-xs font-semibold opacity-85">
               {deepLinkNotFound ? 'Pony profile not found.' : 'Loading pony profile...'}
             </p>
             <div className="flex items-center gap-2">
@@ -2600,11 +2610,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsPopupMode(false)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer hover:opacity-90"
+                  className="px-3 py-1 rounded-[6px] text-[11px] font-bold border theme-border-hover cursor-pointer hover:opacity-90"
                   style={{
-                    backgroundColor: theme.bgColor,
+                    backgroundColor: 'transparent',
                     color: theme.textColor,
-                    borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
+                    borderColor: popupBorderColor,
                   }}
                 >
                   Open Network
@@ -2613,11 +2623,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleCloseFullDetail}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer hover:opacity-90"
+                className="px-3 py-1 rounded-[6px] text-[11px] font-bold border theme-border-hover cursor-pointer hover:opacity-90"
                 style={{
                   backgroundColor: theme.buttonColor,
                   color: theme.buttonTextColor,
-                  borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
+                  borderColor: popupBorderColor,
                 }}
               >
                 Close

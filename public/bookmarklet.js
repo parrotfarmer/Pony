@@ -385,7 +385,23 @@ function isSavedFriend(username){
 function getProfileUrl(rp){
   var base=CFG.profileBaseUrl||"https://parrotfarmer.github.io/Pony/";
   var sep=base.slice(-1)==="/"?"":"/";
-  return base+sep+"?pony="+encodeURIComponent(rp.id)+"&popup=1";
+  var url=base+sep+"?pony="+encodeURIComponent(rp.id)+"&popup=1";
+  try{
+    var th=T();
+    var payload=JSON.stringify({
+      bgColor:th.bgColor,
+      textColor:th.textColor,
+      borderColor:th.borderColor,
+      borderHoverColor:th.borderHoverColor,
+      buttonColor:th.buttonColor,
+      buttonTextColor:th.buttonTextColor,
+      bookmarkletBgOpacity:typeof th.bookmarkletBgOpacity==="number"?th.bookmarkletBgOpacity:1,
+      bookmarkletTransparentBorders:Boolean(th.bookmarkletTransparentBorders)
+    });
+    var b64=btoa(unescape(encodeURIComponent(payload))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+    if(b64){url+="#pt="+b64;}
+  }catch(e){}
+  return url;
 }
 function openPonyProfilePopup(url){
   var pw=Math.min(360,Math.max(300,(a.screen&&a.screen.availWidth?a.screen.availWidth:1200)-40));

@@ -256,6 +256,53 @@ function readLocalJson<T>(key: string, fallback: T): T {
   return fallback;
 }
 
+function parsePopupBookmarkletThemeFromLocation(): Partial<ThemeSettings> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const popupVal = params.get('popup')?.trim().toLowerCase();
+    if (popupVal !== '1' && popupVal !== 'true') return null;
+
+    let rawPt = '';
+    const hash = window.location.hash || '';
+    const hashMatch = hash.match(/(?:^|[#&])pt=([^&]+)/);
+    if (hashMatch && hashMatch[1]) {
+      rawPt = decodeURIComponent(hashMatch[1]);
+    } else if (params.get('pt')) {
+      rawPt = params.get('pt') || '';
+    }
+    if (!rawPt) return null;
+
+    const b64 = rawPt.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    const jsonStr = decodeURIComponent(escape(atob(b64 + pad)));
+    const parsed = JSON.parse(jsonStr) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return null;
+
+    const isSafeColor = (v: unknown): v is string =>
+      typeof v === 'string' &&
+      /^(?:#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s]{3,40}\)|transparent)$/i.test(v.trim());
+
+    const override: Partial<ThemeSettings> = {};
+    if (isSafeColor(parsed.bgColor)) override.bgColor = parsed.bgColor.trim();
+    if (isSafeColor(parsed.textColor)) override.textColor = parsed.textColor.trim();
+    if (isSafeColor(parsed.borderColor)) override.borderColor = parsed.borderColor.trim();
+    if (isSafeColor(parsed.borderHoverColor)) override.borderHoverColor = parsed.borderHoverColor.trim();
+    if (isSafeColor(parsed.buttonColor)) override.buttonColor = parsed.buttonColor.trim();
+    if (isSafeColor(parsed.buttonTextColor)) override.buttonTextColor = parsed.buttonTextColor.trim();
+    if (typeof parsed.bookmarkletBgOpacity === 'number' && Number.isFinite(parsed.bookmarkletBgOpacity)) {
+      override.bookmarkletBgOpacity = Math.max(0.1, Math.min(1, parsed.bookmarkletBgOpacity));
+    }
+    if (typeof parsed.bookmarkletTransparentBorders === 'boolean') {
+      override.bookmarkletTransparentBorders = parsed.bookmarkletTransparentBorders;
+      override.transparentAllBorders = parsed.bookmarkletTransparentBorders;
+    }
+    return Object.keys(override).length > 0 ? override : null;
+  } catch {
+    return null;
+  }
+}
+
 interface UserSettingsDoc {
   uid: string;
   theme?: ThemeSettings;
@@ -300,10 +347,18 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return DEFAULT_STORE_BORDERS;
   });
 
+  const [popupBookmarkletTheme] = useState<Partial<ThemeSettings> | null>(() =>
+    parsePopupBookmarkletThemeFromLocation()
+  );
+
   const [theme, setTheme] = useState<ThemeSettings>(() => ({
     ...DEFAULT_THEME,
     ...readLocalJson<Partial<ThemeSettings>>('pony_network_custom_theme_v1', {}),
   }));
+
+  const effectiveTheme: ThemeSettings = popupBookmarkletTheme
+    ? { ...theme, ...popupBookmarkletTheme }
+    : theme;
 
   const [savedThemes, setSavedThemes] = useState<SavedTheme[]>(() =>
     readLocalJson<SavedTheme[]>('pony_network_saved_themes_v1', [])
@@ -861,16 +916,28 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   useEffect(() => {
     try {
       localStorage.setItem('pony_network_custom_theme_v1', JSON.stringify(theme));
-      const root = document.documentElement;
-      root.style.setProperty('--theme-bg', theme.bgColor);
-      root.style.setProperty('--theme-text', theme.textColor);
-      const effBorder = theme.transparentAllBorders ? 'transparent' : (theme.borderColor || '#a855f7');
-      root.style.setProperty('--theme-border', effBorder);
-      root.style.setProperty('--theme-border-hover', theme.transparentAllBorders ? 'transparent' : (theme.borderHoverColor || '#ec4899'));
-      root.style.setProperty('--theme-button', theme.buttonColor);
-      root.style.setProperty('--theme-button-text', theme.buttonTextColor || '#ffffff');
     } catch {}
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      const root = document.documentElement;
+      root.style.setProperty('--theme-bg', effectiveTheme.bgColor);
+      root.style.setProperty('--theme-text', effectiveTheme.textColor);
+      const isTransparent = Boolean(
+        effectiveTheme.transparentAllBorders ||
+          (popupBookmarkletTheme && effectiveTheme.bookmarkletTransparentBorders)
+      );
+      const effBorder = isTransparent ? 'transparent' : (effectiveTheme.borderColor || '#a855f7');
+      root.style.setProperty('--theme-border', effBorder);
+      root.style.setProperty(
+        '--theme-border-hover',
+        isTransparent ? 'transparent' : (effectiveTheme.borderHoverColor || '#ec4899')
+      );
+      root.style.setProperty('--theme-button', effectiveTheme.buttonColor);
+      root.style.setProperty('--theme-button-text', effectiveTheme.buttonTextColor || '#ffffff');
+    } catch {}
+  }, [effectiveTheme, popupBookmarkletTheme]);
 
   const updateTheme = (newTheme: Partial<ThemeSettings>) => {
     setTheme((prev) => {
@@ -1000,7 +1067,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         removeElement,
         removeLocation,
         loading,
-        theme,
+        theme: effectiveTheme,
         updateTheme,
         resetTheme,
         savedThemes,
