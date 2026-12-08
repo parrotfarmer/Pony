@@ -44,6 +44,7 @@ interface PonyDetailModalProps {
   onNavigateToPony: (id: string) => void;
   onDeletePony?: (ponyId: string) => void;
   onSendLoveTransfer?: (sender: PonyNode, recipient: PonyNode, amount: number) => Promise<void>;
+  isPopup?: boolean;
 }
 
 export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
@@ -68,6 +69,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   onNavigateToPony,
   onDeletePony,
   onSendLoveTransfer,
+  isPopup = false,
 }) => {
   if (!pony) return null;
 
@@ -510,9 +512,20 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : profileTheme.borderColor;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
+    <div
+      className={
+        isPopup
+          ? 'fixed inset-0 z-50 flex items-stretch justify-center p-0 animate-in fade-in duration-150'
+          : 'fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200'
+      }
+      style={isPopup ? { backgroundColor: theme.bgColor } : undefined}
+    >
       <div 
-        className="relative w-full max-w-4xl max-h-[92vh] border rounded-2xl shadow-2xl flex flex-col overflow-hidden theme-border-hover transition-colors"
+        className={
+          isPopup
+            ? 'relative w-full h-full border-0 flex flex-col overflow-hidden transition-colors'
+            : 'relative w-full max-w-4xl max-h-[92vh] border rounded-2xl shadow-2xl flex flex-col overflow-hidden theme-border-hover transition-colors'
+        }
         style={{ 
           borderColor: effectiveBorderColor,
           backgroundColor: profileTheme.bgImage ? 'transparent' : theme.bgColor,
@@ -532,13 +545,17 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
         
         {/* Profile Header */}
         <div 
-          className="relative z-10 flex items-start sm:items-center justify-between gap-2 sm:gap-3 px-3.5 py-3.5 sm:px-6 sm:py-5 border-b"
+          className={
+            isPopup
+              ? 'relative z-10 flex items-center justify-between gap-2 px-3 py-2 border-b'
+              : 'relative z-10 flex items-start sm:items-center justify-between gap-2 sm:gap-3 px-3.5 py-3.5 sm:px-6 sm:py-5 border-b'
+          }
           style={{
             backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
             borderColor: effectiveBorderColor,
           }}
         >
-          <div className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
+          <div className={`flex items-center ${isPopup ? 'gap-2.5' : 'gap-3 sm:gap-4'} flex-1 min-w-0`}>
             <div className="flex items-center gap-3 shrink-0">
               <div
                 className={`relative group/icon ${canEditProfileFields ? 'cursor-pointer' : ''}`}
@@ -591,9 +608,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   <PonyAvatar
                     pony={{ ...pony, avatarIcon: profileDraft.avatarIcon || pony.avatarIcon }}
                     theme={theme}
-                    size="xl"
+                    size={isPopup ? 'lg' : 'xl'}
                     showBorder={true}
-                    className={`ring-4 ${canEditProfileFields ? 'transition-transform group-hover/icon:scale-105' : ''}`}
+                    className={`${isPopup ? 'ring-2' : 'ring-4'} ${canEditProfileFields ? 'transition-transform group-hover/icon:scale-105' : ''}`}
                   />
                 )}
 
@@ -760,10 +777,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-xs">
+        <div className={`flex-1 overflow-y-auto ${isPopup ? 'p-2.5 space-y-2.5' : 'p-4 sm:p-6 space-y-5'} text-xs`}>
           {profileNotice && (
             <div
-              className="px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 shadow-lg animate-in fade-in duration-150"
+              className={`${isPopup ? 'px-3 py-1.5' : 'px-4 py-2.5'} rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 shadow-lg animate-in fade-in duration-150`}
               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
             >
               <span>{profileNotice}</span>
@@ -778,7 +795,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             </div>
           )}
           <div 
-            className="w-full p-4 rounded-xl border space-y-4 theme-border-hover"
+            className={`w-full ${isPopup ? 'p-2.5 space-y-2' : 'p-4 space-y-4'} rounded-xl border theme-border-hover`}
             style={{
               backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
               borderColor: effectiveBorderColor,
@@ -824,9 +841,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className={isPopup ? 'grid grid-cols-2 sm:grid-cols-3 gap-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3'}>
               {/* Species */}
-              <div className="space-y-1">
+              <div className={isPopup ? 'space-y-0.5' : 'space-y-1'}>
                 <label htmlFor="pony-detail-species" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                   Species
                 </label>
@@ -1017,7 +1034,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             </div>
 
             {/* Notes - Inside Profile Details Container below Backstory */}
-            <div className="space-y-1 pt-2 border-t" style={{ borderColor: effectiveBorderColor }}>
+            <div className={`${isPopup ? 'space-y-0.5 pt-1.5' : 'space-y-1 pt-2'} border-t`} style={{ borderColor: effectiveBorderColor }}>
               <label htmlFor="pony-detail-notes" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
                 Notes
               </label>
@@ -1029,12 +1046,12 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   value={profileDraft.notes}
                   onChange={(e) => setProfileDraft((prev) => ({ ...prev, notes: e.target.value }))}
                   placeholder=""
-                  className="w-full max-h-28 overflow-y-auto border rounded-lg p-2.5 text-xs focus:outline-none resize-y"
+                  className={`w-full max-h-28 overflow-y-auto border rounded-lg ${isPopup ? 'p-2' : 'p-2.5'} text-xs focus:outline-none resize-y`}
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                 />
               ) : (
                 <div 
-                  className="max-h-28 overflow-y-auto rounded-lg p-2.5 border text-xs leading-relaxed whitespace-pre-wrap"
+                  className={`max-h-28 overflow-y-auto rounded-lg ${isPopup ? 'p-2' : 'p-2.5'} border text-xs leading-relaxed whitespace-pre-wrap`}
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                 >
                   {pony.notes && pony.notes.trim() ? pony.notes : null}
@@ -1043,7 +1060,8 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             </div>
           </div>
 
-          {/* Love Ledger Values - Moved below Notes */}
+          {/* Love Ledger Values - Moved below Notes (hidden in popup mode) */}
+          {!isPopup && (
           <div className="space-y-2">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div 
@@ -1111,8 +1129,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
               </div>
             </div>
           </div>
+          )}
 
-          {/* 2. Connected Ponies Section (Grid with Pony Icon and Name) */}
+          {/* 2. Connected Ponies Section (Grid with Pony Icon and Name, hidden in popup mode) */}
+          {!isPopup && (
           <div className="w-full p-4 rounded-xl border space-y-3 theme-border-hover" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
             <div className="flex items-center justify-between gap-3 border-b pb-2.5" style={{ borderColor: effectiveBorderColor }}>
               <button
@@ -1241,6 +1261,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Secret Profile Section matching Profile Details container */}
           {(() => {
@@ -1250,7 +1271,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             if (isPonyOwner || isAdmin) {
               return (
                 <div 
-                  className="w-full p-4 rounded-xl border space-y-4 theme-border-hover"
+                  className={`w-full ${isPopup ? 'p-2.5 space-y-2' : 'p-4 space-y-4'} rounded-xl border theme-border-hover`}
                   style={{
                     backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
                     borderColor: effectiveBorderColor,
@@ -1260,7 +1281,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     Secret Profile
                   </h3>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className={isPopup ? 'grid grid-cols-2 sm:grid-cols-3 gap-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3'}>
                     <div className="space-y-1">
                       <label htmlFor="pony-detail-secret-species" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Species</label>
                       <input
@@ -1402,7 +1423,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
             if (isSecretPermissionGranted) {
               return (
                 <div 
-                  className="w-full p-4 rounded-xl border space-y-4 theme-border-hover"
+                  className={`w-full ${isPopup ? 'p-2.5 space-y-2' : 'p-4 space-y-4'} rounded-xl border theme-border-hover`}
                   style={{
                     backgroundColor: profileTheme.bgImage ? `${theme.bgColor}cc` : theme.bgColor,
                     borderColor: effectiveBorderColor,
@@ -1411,28 +1432,28 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5" style={{ color: profileTheme.textColor }}>
                     Secret Profile
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className={isPopup ? 'grid grid-cols-2 sm:grid-cols-3 gap-2' : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3'}>
                     {pony.secretSpecies && (
-                      <div className="p-2.5 rounded-lg border" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
+                      <div className={`${isPopup ? 'p-2' : 'p-2.5'} rounded-lg border`} style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                         <span className="text-[10px] block font-semibold opacity-70" style={{ color: profileTheme.textColor }}>Secret Species:</span>
                         <span className="text-xs font-bold" style={{ color: profileTheme.textColor }}>{pony.secretSpecies}</span>
                       </div>
                     )}
                     {pony.secretElement && (
-                      <div className="p-2.5 rounded-lg border" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
+                      <div className={`${isPopup ? 'p-2' : 'p-2.5'} rounded-lg border`} style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                         <span className="text-[10px] block font-semibold opacity-70" style={{ color: profileTheme.textColor }}>Secret Element:</span>
                         <span className="text-xs font-bold" style={{ color: profileTheme.textColor }}>{pony.secretElement}</span>
                       </div>
                     )}
                     {pony.secretLocation && (
-                      <div className="p-2.5 rounded-lg border" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
+                      <div className={`${isPopup ? 'p-2' : 'p-2.5'} rounded-lg border`} style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                         <span className="text-[10px] block font-semibold opacity-70" style={{ color: profileTheme.textColor }}>Secret Location:</span>
                         <span className="text-xs font-bold" style={{ color: profileTheme.textColor }}>{pony.secretLocation}</span>
                       </div>
                     )}
                   </div>
                   {pony.secretNotes && (
-                    <div className="p-2.5 rounded-lg border" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
+                    <div className={`${isPopup ? 'p-2' : 'p-2.5'} rounded-lg border`} style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                       <span className="text-[10px] block font-semibold mb-0.5 opacity-70" style={{ color: profileTheme.textColor }}>Secret Notes:</span>
                       <p className="text-xs leading-relaxed" style={{ color: profileTheme.textColor }}>{pony.secretNotes}</p>
                     </div>
@@ -1447,7 +1468,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
           {/* GIFT OF LOVE SECTION */}
           {activeViewerPony && activeViewerPony.id !== pony.id && (
             <div 
-              className="p-4 rounded-xl border space-y-3 relative overflow-hidden"
+              className={`${isPopup ? 'p-2.5 space-y-2' : 'p-4 space-y-3'} rounded-xl border relative overflow-hidden`}
               style={{
                 borderColor: effectiveBorderColor,
                 backgroundColor: theme.bgColor,
@@ -1518,17 +1539,17 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
           {/* 6. ADMIN EXCLUSIVE CONTROLS */}
           {isAdmin && (
             <div
-              className="p-4 rounded-xl border space-y-4 theme-border-hover"
+              className={`${isPopup ? 'p-2.5 space-y-2.5' : 'p-4 space-y-4'} rounded-xl border theme-border-hover`}
               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
             >
               <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
                 Administrative Controls
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className={`grid grid-cols-1 sm:grid-cols-2 ${isPopup ? 'gap-2.5' : 'gap-4'}`}>
                 {/* Admin Toggle */}
                 <div
-                  className="p-3 rounded-xl border flex items-center justify-between"
+                  className={`${isPopup ? 'p-2' : 'p-3'} rounded-xl border flex items-center justify-between`}
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
                   <label htmlFor="pony-detail-admin-toggle" className="cursor-pointer">
@@ -1547,7 +1568,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
                 {/* Payout & Give Treat */}
                 <div 
-                  className="p-3 rounded-xl border space-y-2.5 theme-border-hover"
+                  className={`${isPopup ? 'p-2 space-y-2' : 'p-3 space-y-2.5'} rounded-xl border theme-border-hover`}
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
                   <div className="flex justify-between items-center">
@@ -1620,12 +1641,12 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
         {/* Footer */}
         <div 
-          className="px-6 py-4 border-t flex items-center justify-end gap-2"
+          className={`${isPopup ? 'px-3 py-2' : 'px-6 py-4'} border-t flex items-center justify-end gap-2`}
           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
         >
           <button
             onClick={() => handleSaveProfileChanges(true)}
-            className="px-6 py-2 rounded-xl font-bold text-xs shadow-md transition-all border cursor-pointer hover:opacity-90"
+            className={`${isPopup ? 'px-4 py-1.5' : 'px-6 py-2'} rounded-xl font-bold text-xs shadow-md transition-all border cursor-pointer hover:opacity-90`}
             style={{ 
               backgroundColor: theme.buttonColor, 
               color: theme.buttonTextColor, 

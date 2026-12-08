@@ -233,8 +233,23 @@ export default function App() {
     setStoreModalPonyId(userPony.id);
     setIsStoreModalOpen(true);
   };
+  const [isPopupMode, setIsPopupMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    const popupVal = params.get('popup')?.trim().toLowerCase();
+    return popupVal === '1' || popupVal === 'true';
+  });
+  const [deepLinkNotFound, setDeepLinkNotFound] = useState(false);
+
   const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => {
     try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const popupVal = params.get('popup')?.trim().toLowerCase();
+        if (popupVal === '1' || popupVal === 'true' || params.get('pony') || params.get('ponyName')) {
+          return false;
+        }
+      }
       return !localStorage.getItem('pony_network_onboarding_completed');
     } catch (e) {
       return false;
@@ -777,10 +792,12 @@ export default function App() {
       try {
         localStorage.removeItem('pony_network_onboarding_completed');
       } catch {}
-      setIsOnboardingOpen(true);
+      if (!isPopupMode) {
+        setIsOnboardingOpen(true);
+      }
     }
     prevUserUidRef.current = currUid;
-  }, [user, authLoading]);
+  }, [user, authLoading, isPopupMode]);
 
   // Debounced sync helper for /networkState/global (admin-only writes)
   const networkStateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1829,11 +1846,17 @@ export default function App() {
   // Navigate directly to a registered pony profile when opened from the Pony Friends bookmarklet (?pony=... or ?ponyName=...)
   const handledDeepLinkRef = useRef(false);
   useEffect(() => {
-    if (handledDeepLinkRef.current || typeof window === 'undefined' || ponies.length === 0) return;
+    if (handledDeepLinkRef.current || typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const ponyIdParam = params.get('pony')?.trim();
     const ponyNameParam = params.get('ponyName')?.trim();
     if (!ponyIdParam && !ponyNameParam) return;
+    if (ponies.length === 0) {
+      if (isFirestorePoniesReady) {
+        setDeepLinkNotFound(true);
+      }
+      return;
+    }
 
     const normalizedName = ponyNameParam?.toLowerCase();
     const matched = ponies.find(
@@ -1841,8 +1864,14 @@ export default function App() {
         (ponyIdParam && p.id === ponyIdParam) ||
         (normalizedName && p.name.trim().toLowerCase() === normalizedName)
     );
-    if (!matched) return;
+    if (!matched) {
+      if (isFirestorePoniesReady) {
+        setDeepLinkNotFound(true);
+      }
+      return;
+    }
 
+    setDeepLinkNotFound(false);
     handledDeepLinkRef.current = true;
     setSelectedPonyId(matched.id);
     setFullDetailPonyId(matched.id);
@@ -1852,10 +1881,11 @@ export default function App() {
 
     params.delete('pony');
     params.delete('ponyName');
+    params.delete('popup');
     const nextQuery = params.toString();
     const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
     window.history.replaceState({}, '', nextUrl);
-  }, [ponies]);
+  }, [ponies, isFirestorePoniesReady]);
 
   // Keep server registered ponies directory, connected IDs, and theme fresh for the Pony Friends bookmarklet
   const lastSyncedDirectorySigRef = useRef('');
@@ -2389,7 +2419,187 @@ export default function App() {
     }
   }, [user, ponies]);
 
+  const handleCloseFullDetail = useCallback(() => {
+    setFullDetailPonyId(null);
+    if (isPopupMode) {
+      if (typeof window !== 'undefined') {
+        window.close();
+      }
+      setIsPopupMode(false);
+    }
+  }, [isPopupMode]);
+
+  const handleSendLoveTransfer = useCallback(async (senderPony: PonyNode, recipientPony: PonyNode, amount: number) => {
+    if (!user || !db || amount <= 0 || senderPony.id === recipientPony.id) return;
+    const rawSender = rawFirestorePoniesMapRef.current.get(senderPony.id);
+    const rawSenderCurr = rawSender?.currentLoveTotal ?? 0;
+    if ((senderPony.currentLoveTotal ?? 0) > rawSenderCurr + 0.01) {
+      await persistAccruedBalancesToFirestore(latestPoniesRef.current, true);
+    }
+
+    const nowIso = new Date().toISOString();
+    const senderCurr = Math.max(0, (senderPony.currentLoveTotal ?? 0) - amount);
+    const senderGiven = (senderPony.totalLoveGiven || 0) + amount;
+    const recipRaw = rawFirestorePoniesMapRef.current.get(recipientPony.id);
+    const recipOverall = Math.max(recipientPony.totalOverallLove ?? 0, recipRaw?.totalOverallLove ?? 0) + amount;
+    const recipCurrent = Math.max(recipientPony.currentLoveTotal ?? 0, recipRaw?.currentLoveTotal ?? 0) + amount;
+
+    const updatedSender: PonyNode = {
+      ...senderPony,
+      currentLoveTotal: senderCurr,
+      totalLoveGiven: senderGiven,
+      updatedAt: nowIso,
+    };
+    const updatedRecip: PonyNode = {
+      ...recipientPony,
+      totalOverallLove: recipOverall,
+      currentLoveTotal: recipCurrent,
+      updatedAt: nowIso,
+    };
+
+    [senderPony.id, recipientPony.id].forEach((pid) => {
+      const t = pendingPonyTimersRef.current.get(pid);
+      if (t) {
+        clearTimeout(t);
+        pendingPonyTimersRef.current.delete(pid);
+      }
+      pendingPonyPayloadsRef.current.delete(pid);
+    });
+
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, 'ponies', updatedSender.id),
+      stripUndefined({
+        currentLoveTotal: senderCurr,
+        totalLoveGiven: senderGiven,
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
+    batch.set(
+      doc(db, 'ponies', updatedRecip.id),
+      stripUndefined({
+        totalOverallLove: recipOverall,
+        currentLoveTotal: recipCurrent,
+        ...(updatedRecip.ownerId !== user.uid ? { lastGiftSenderId: updatedSender.id } : {}),
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
+    await batch.commit();
+
+    setPonies((prev) =>
+      prev.map((p) => {
+        if (p.id === updatedSender.id) return updatedSender;
+        if (p.id === updatedRecip.id) return updatedRecip;
+        return p;
+      })
+    );
+  }, [user, persistAccruedBalancesToFirestore]);
+
   const hasBelowFoldSections = isAdmin || hasMagicAndAccountingAccess(currentUserPony, statuses, isAdmin);
+
+  if (isPopupMode) {
+    return (
+      <div
+        className="h-[100dvh] w-full overflow-hidden relative flex flex-col selection:bg-pink-500 selection:text-white"
+        style={{
+          backgroundColor: theme.bgColor,
+          color: theme.textColor,
+        }}
+      >
+        {fullDetailPony ? (
+          <PonyDetailModal
+            pony={fullDetailPony}
+            isPopup={true}
+            onClose={handleCloseFullDetail}
+            onUpdatePony={handleUpdatePony}
+            connections={connections}
+            allPonies={ponies}
+            onCreateConnection={handleCreateConnection}
+            onDeleteConnection={handleDeleteConnection}
+            onDeletePony={handleDeletePony}
+            targetDate={targetDate}
+            statuses={statusesWithBadgePages}
+            onUpdateStatuses={handleUpdateStatuses}
+            isAdmin={isAdmin}
+            isSimulatingNonAdmin={isSimulatingNonAdmin}
+            currentUserPonyId={currentUserPony?.id}
+            onGiveTreat={handleGiveTreat}
+            onUpdatePayout={handleUpdatePayout}
+            onTogglePonyAdmin={handleTogglePonyAdmin}
+            livePulseTick={livePulseTick}
+            onOpenAdminPopup={handleOpenAdminPopup}
+            onNavigateToPony={(id) => {
+              setSelectedPonyId(id);
+              setFullDetailPonyId(id);
+            }}
+            onSendLoveTransfer={handleSendLoveTransfer}
+          />
+        ) : (
+          <div className="flex-1 flex flex-col items-center justify-center p-4 text-center gap-3">
+            <p className="text-xs font-semibold opacity-80">
+              {deepLinkNotFound ? 'Pony profile not found.' : 'Loading pony profile...'}
+            </p>
+            <div className="flex items-center gap-2">
+              {deepLinkNotFound && (
+                <button
+                  type="button"
+                  onClick={() => setIsPopupMode(false)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer hover:opacity-90"
+                  style={{
+                    backgroundColor: theme.bgColor,
+                    color: theme.textColor,
+                    borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
+                  }}
+                >
+                  Open Network
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCloseFullDetail}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer hover:opacity-90"
+                style={{
+                  backgroundColor: theme.buttonColor,
+                  color: theme.buttonTextColor,
+                  borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
+                }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+
+        <AdminConfirmModal
+          isOpen={adminPopup.isOpen}
+          onClose={() => setAdminPopup(prev => ({ ...prev, isOpen: false }))}
+          type={adminPopup.type}
+          title={adminPopup.title}
+          message={adminPopup.message}
+          confirmLabel={adminPopup.confirmLabel}
+          onConfirm={adminPopup.onConfirm}
+          entityName={adminPopup.entityName}
+        />
+
+        {bannedNotice && (
+          <div
+            className="fixed bottom-3 left-1/2 -translate-x-1/2 z-[200] border-2 border-red-500/60 bg-red-950/95 text-red-100 shadow-2xl rounded-xl px-4 py-2 flex items-center gap-3"
+          >
+            <span className="text-xs font-bold">{bannedNotice}</span>
+            <button
+              type="button"
+              onClick={clearBannedNotice}
+              className="px-2.5 py-1 rounded-lg bg-red-800/80 hover:bg-red-700 text-xs font-bold text-white cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -3074,7 +3284,7 @@ export default function App() {
       {fullDetailPony && (
         <PonyDetailModal
           pony={fullDetailPony}
-          onClose={() => setFullDetailPonyId(null)}
+          onClose={handleCloseFullDetail}
           onUpdatePony={handleUpdatePony}
           connections={connections}
           allPonies={ponies}
@@ -3096,73 +3306,7 @@ export default function App() {
             setSelectedPonyId(id);
             setFullDetailPonyId(id);
           }}
-          onSendLoveTransfer={async (senderPony, recipientPony, amount) => {
-            if (!user || !db || amount <= 0 || senderPony.id === recipientPony.id) return;
-            const rawSender = rawFirestorePoniesMapRef.current.get(senderPony.id);
-            const rawSenderCurr = rawSender?.currentLoveTotal ?? 0;
-            if ((senderPony.currentLoveTotal ?? 0) > rawSenderCurr + 0.01) {
-              await persistAccruedBalancesToFirestore(latestPoniesRef.current, true);
-            }
-
-            const nowIso = new Date().toISOString();
-            const senderCurr = Math.max(0, (senderPony.currentLoveTotal ?? 0) - amount);
-            const senderGiven = (senderPony.totalLoveGiven || 0) + amount;
-            const recipRaw = rawFirestorePoniesMapRef.current.get(recipientPony.id);
-            const recipOverall = Math.max(recipientPony.totalOverallLove ?? 0, recipRaw?.totalOverallLove ?? 0) + amount;
-            const recipCurrent = Math.max(recipientPony.currentLoveTotal ?? 0, recipRaw?.currentLoveTotal ?? 0) + amount;
-
-            const updatedSender: PonyNode = {
-              ...senderPony,
-              currentLoveTotal: senderCurr,
-              totalLoveGiven: senderGiven,
-              updatedAt: nowIso,
-            };
-            const updatedRecip: PonyNode = {
-              ...recipientPony,
-              totalOverallLove: recipOverall,
-              currentLoveTotal: recipCurrent,
-              updatedAt: nowIso,
-            };
-
-            [senderPony.id, recipientPony.id].forEach((pid) => {
-              const t = pendingPonyTimersRef.current.get(pid);
-              if (t) {
-                clearTimeout(t);
-                pendingPonyTimersRef.current.delete(pid);
-              }
-              pendingPonyPayloadsRef.current.delete(pid);
-            });
-
-            const batch = writeBatch(db);
-            batch.set(
-              doc(db, 'ponies', updatedSender.id),
-              stripUndefined({
-                currentLoveTotal: senderCurr,
-                totalLoveGiven: senderGiven,
-                updatedAt: nowIso,
-              }),
-              { merge: true }
-            );
-            batch.set(
-              doc(db, 'ponies', updatedRecip.id),
-              stripUndefined({
-                totalOverallLove: recipOverall,
-                currentLoveTotal: recipCurrent,
-                ...(updatedRecip.ownerId !== user.uid ? { lastGiftSenderId: updatedSender.id } : {}),
-                updatedAt: nowIso,
-              }),
-              { merge: true }
-            );
-            await batch.commit();
-
-            setPonies((prev) =>
-              prev.map((p) => {
-                if (p.id === updatedSender.id) return updatedSender;
-                if (p.id === updatedRecip.id) return updatedRecip;
-                return p;
-              })
-            );
-          }}
+          onSendLoveTransfer={handleSendLoveTransfer}
         />
       )}
 
