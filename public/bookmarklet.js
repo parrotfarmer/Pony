@@ -13,11 +13,11 @@ var CFG = C0 || a.__PT_CFG || {
   seedPonies: [],
   connectedPonyIds: [],
   theme: {
-    bgColor: "#0c0a1d",
-    textColor: "#f1f5f9",
-    borderColor: "#a855f7",
-    borderHoverColor: "#ec4899",
-    buttonColor: "#db2777",
+    bgColor: "#030712",
+    textColor: "#f9fafb",
+    borderColor: "#06b6d4",
+    borderHoverColor: "#38bdf8",
+    buttonColor: "#3b82f6",
     buttonTextColor: "#ffffff",
     bookmarkletBgOpacity: 1,
     bookmarkletTransparentBorders: false
@@ -55,12 +55,29 @@ a.__ptNPVisible=!1;
 a.__ptSettingsVisible=Boolean(a.__ptSettingsVisible);
 function loadBookmarkletSettings(){
   try{
-    var saved=typeof localStorage!=="undefined"&&localStorage.getItem("pt_bookmarklet_settings");
-    if(saved){
-      var parsed=JSON.parse(saved);
-      if(a.__ptTH){
-        if(typeof parsed.bookmarkletBgOpacity==="number") a.__ptTH.bookmarkletBgOpacity=parsed.bookmarkletBgOpacity;
-        if(typeof parsed.bookmarkletTransparentBorders==="boolean") a.__ptTH.bookmarkletTransparentBorders=parsed.bookmarkletTransparentBorders;
+    if(typeof localStorage!=="undefined"){
+      var cfgStr=JSON.stringify(CFG.theme||{});
+      var prevCfgStr=localStorage.getItem("pt_bookmarklet_cfg_theme");
+      if(prevCfgStr!==cfgStr){
+        localStorage.setItem("pt_bookmarklet_cfg_theme",cfgStr);
+        localStorage.setItem("pt_bookmarklet_theme",cfgStr);
+        localStorage.removeItem("pt_bookmarklet_settings");
+        return;
+      }
+      var savedTh=localStorage.getItem("pt_bookmarklet_theme");
+      if(savedTh){
+        var parsedTh=JSON.parse(savedTh);
+        if(parsedTh&&typeof parsedTh==="object"&&a.__ptTH){
+          a.__ptTH=Object.assign({},a.__ptTH,parsedTh);
+        }
+      }
+      var saved=localStorage.getItem("pt_bookmarklet_settings");
+      if(saved){
+        var parsed=JSON.parse(saved);
+        if(a.__ptTH){
+          if(typeof parsed.bookmarkletBgOpacity==="number") a.__ptTH.bookmarkletBgOpacity=parsed.bookmarkletBgOpacity;
+          if(typeof parsed.bookmarkletTransparentBorders==="boolean") a.__ptTH.bookmarkletTransparentBorders=parsed.bookmarkletTransparentBorders;
+        }
       }
     }
   }catch(e){}
@@ -144,13 +161,15 @@ function applyTheme(next){
   }
   st.textContent=
     ":root{--pt-bg:"+bgRgba+";--pt-row-bg:"+rowRgba+";--pt-text:"+th.textColor+";--pt-border:"+effBorder+";--pt-border-hover:"+effBorderHover+";--pt-btn:"+th.buttonColor+";--pt-btn-text:"+th.buttonTextColor+";}"+
-    "#pt-friends-only-modal,#pt-fo-add-popup,#pt-fo-confirm-popup,#pt-fo-log-popup,.pt-fo-toast{background:var(--pt-bg)!important;color:var(--pt-text);border-color:var(--pt-border)!important;"+(bgOpacity<1?"backdrop-filter:blur(6px);":"")+"}"+
-    "#pt-fo-header,#pt-fo-tabs,#pt-fo-notif-panel,#pt-fo-settings-panel,#pt-fo-list-items{background:transparent!important;}"+
+    "#pt-friends-only-modal,#pt-fo-add-popup,#pt-fo-confirm-popup,#pt-fo-log-popup,.pt-fo-toast{background:var(--pt-bg)!important;color:var(--pt-text)!important;border-color:var(--pt-border)!important;"+(bgOpacity<1?"backdrop-filter:blur(6px);":"")+"}"+
+    "#pt-fo-header,#pt-fo-header>span,#pt-fo-search,#pt-fo-close-btn,#pt-fo-notif-panel,#pt-fo-settings-panel,#pt-fo-ns-type,#pt-fo-ns-dur{color:var(--pt-text)!important;}"+
+    "#pt-fo-header,#pt-fo-tabs,#pt-fo-notif-panel,#pt-fo-settings-panel{background:transparent!important;border-bottom-color:var(--pt-border)!important;}"+
+    "#pt-fo-list-items{background:transparent!important;}"+
     "#pt-friends-only-modal:hover,.pt-fo-theme-border:hover{border-color:var(--pt-border-hover)!important;}"+
     ".pt-fo-row{background:var(--pt-row-bg)!important;color:var(--pt-text);border:"+boxBorderVal+"!important;transition:border-color .15s,opacity .15s;}"+
     ".pt-fo-row:hover{border-color:var(--pt-border-hover)!important;}"+
-    ".pt-fo-btn-primary{background:var(--pt-btn);color:var(--pt-btn-text);border:"+boxBorderVal+";}"+
-    ".pt-fo-btn-secondary{background:transparent;color:var(--pt-text);border:"+boxBorderVal+";}"+
+    ".pt-fo-btn-primary{background:var(--pt-btn)!important;color:var(--pt-btn-text)!important;border:"+boxBorderVal+"!important;}"+
+    ".pt-fo-btn-secondary{background:transparent!important;color:var(--pt-text)!important;border:"+boxBorderVal+"!important;}"+
     ".pt-fo-btn-primary:hover,.pt-fo-btn-secondary:hover{border-color:var(--pt-border-hover);opacity:0.92;}"+
     (transBorders?"#pt-friends-only-modal,#pt-friends-only-modal *,#pt-fo-add-popup,#pt-fo-add-popup *,#pt-fo-confirm-popup,#pt-fo-confirm-popup *,#pt-fo-log-popup,#pt-fo-log-popup *,.pt-fo-toast{border-color:transparent!important;}":"")+
     ".chat-line-name,.chat-line-author,.chat-line-name-content,[class*='chat-line-name'],[class*='chat-line-author'],.chat-author{cursor:pointer;}";
@@ -169,11 +188,29 @@ function applyTheme(next){
     nBtn.style.color=a.__ptNPVisible?th.buttonTextColor:th.textColor;
     nBtn.style.border=boxBorderVal;
   }
+  var sBtn=c("pt-fo-settings-btn");
+  if(sBtn){
+    sBtn.style.background=a.__ptSettingsVisible?th.buttonColor:"transparent";
+    sBtn.style.color=a.__ptSettingsVisible?th.buttonTextColor:th.textColor;
+    sBtn.style.border=boxBorderVal;
+  }
   var nPanel=c("pt-fo-notif-panel");
   if(nPanel){
     nPanel.style.background="transparent";
     nPanel.style.color=th.textColor;
     nPanel.style.borderBottom=boxBorderVal;
+  }
+  var sPanel=c("pt-fo-settings-panel");
+  if(sPanel){
+    sPanel.style.background="transparent";
+    sPanel.style.color=th.textColor;
+    sPanel.style.borderBottom=boxBorderVal;
+  }
+  var curModal=c("pt-friends-only-modal");
+  if(curModal){
+    curModal.style.color=th.textColor;
+    curModal.style.border=transBorders?"2px solid transparent":("2px solid "+th.borderColor);
+    if(next&&typeof next==="object"&&curModal.style.display!=="none"){w();}
   }
 }
 
@@ -317,7 +354,22 @@ function isSavedFriend(username){
 function getProfileUrl(rp){
   var base=CFG.profileBaseUrl||"https://parrotfarmer.github.io/Pony/";
   var sep=base.slice(-1)==="/"?"":"/";
-  return base+sep+"?pony="+encodeURIComponent(rp.id);
+  return base+sep+"?pony="+encodeURIComponent(rp.id)+"&popup=1";
+}
+function openPonyProfilePopup(url){
+  var pw=Math.min(360,Math.max(300,(a.screen&&a.screen.availWidth?a.screen.availWidth:1200)-40));
+  var ph=Math.min(585,Math.max(420,(a.screen&&a.screen.availHeight?a.screen.availHeight:900)-60));
+  var px=Math.max(0,Math.round((a.screenX||0)+((a.outerWidth||pw)-pw)/2));
+  var py=Math.max(0,Math.round((a.screenY||0)+((a.outerHeight||ph)-ph)/2));
+  var win=a.open(url,"pt_pony_profile","popup=yes,width="+pw+",height="+ph+",left="+px+",top="+py+",menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=yes");
+  if(win){
+    try{
+      win.resizeTo&&win.resizeTo(pw,ph);
+      win.moveTo&&win.moveTo(px,py);
+    }catch(e){}
+    if(typeof win.focus==="function"){try{win.focus();}catch(e){}}
+  }
+  return win;
 }
 function getNotifSettings(){
   var s=a.__ptNS||{};
@@ -1019,11 +1071,7 @@ function canUseFetchForUrl(targetUrl){
   try{
     if(!targetUrl)return !1;
     var parsed=new URL(targetUrl,a.location.href);
-    if(parsed.origin===a.location.origin)return !0;
-    var host=(a.location&&a.location.hostname||"").toLowerCase();
-    if(host!=="pony.town"&&!host.endsWith(".pony.town"))return !0;
-    var targetHost=parsed.hostname.toLowerCase();
-    return targetHost==="pony.town"||targetHost.endsWith(".pony.town");
+    return parsed.protocol==="http:"||parsed.protocol==="https:";
   }catch(e){return !1;}
 }
 function syncRegisteredPonies(){
@@ -1061,6 +1109,7 @@ function syncRegisteredPonies(){
       }
       if(data.theme&&typeof data.theme==="object"){
         applyTheme(data.theme);
+        try{typeof localStorage!=="undefined"&&localStorage.setItem("pt_bookmarklet_theme",JSON.stringify(data.theme));}catch(e){}
       }
       syncSavedFriendsToPonyNetwork();
       var l=c("pt-friends-only-modal");
@@ -1430,7 +1479,7 @@ function ut(t,e){
       '<div style="font-size:11px;color:'+th.textColor+';margin-bottom:4px;display:flex;flex-direction:column;gap:3px;background:rgba(16,185,129,0.12);border:1px solid '+(connected?"rgba(34,197,94,0.5)":"rgba(16,185,129,0.35)")+';padding:3px 5px;border-radius:6px;">'+
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">'+
           '<span style="display:flex;align-items:center;gap:4px;color:#34d399;font-weight:bold;"><span>'+(connected?"Connected on Pony Network":"Registered Pony: "+H(rp.name))+'</span></span>'+
-          '<a id="pt-fo-popup-profile" href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';padding:2px 6px;border-radius:5px;font-size:10px;font-weight:bold;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:2px;" title="Open '+H(rp.name)+' profile in a new tab">Profile &#8599;</a>'+
+          '<a id="pt-fo-popup-profile" href="'+H(getProfileUrl(rp))+'" style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';padding:2px 6px;border-radius:5px;font-size:10px;font-weight:bold;text-decoration:none;white-space:nowrap;display:inline-flex;align-items:center;gap:2px;" title="Open '+H(rp.name)+' profile popup">Profile &#8599;</a>'+
         '</div>'+
         (!connected
           ?'<div style="font-size:10px;color:#34d399;opacity:0.95;display:flex;align-items:center;gap:3px;"><span>&#10003;</span><span>Will also be added on Pony Network</span></div>'
@@ -1471,7 +1520,7 @@ function ut(t,e){
   var v=c("pt-fo-popup-close-x");v&&(v.onclick=d);
   var y=c("pt-fo-popup-cancel");y&&(y.onclick=d);
   var prof=c("pt-fo-popup-profile");
-  prof&&(prof.onclick=function(ev){ev.stopPropagation();});
+  prof&&(prof.onclick=function(ev){ev.preventDefault();ev.stopPropagation();openPonyProfilePopup(getProfileUrl(rp));});
   var R=c("pt-fo-popup-confirm");
   R&&(R.onclick=function(){
     var col=c("pt-fo-popup-color"),st=col?col.value:(th.buttonColor||"#ec4899"),vt=!1;
@@ -1601,7 +1650,9 @@ function handleChatNameClick(ev){
   if((ev.ctrlKey||ev.metaKey)){
     var rp=findRegisteredPony(cleanName);
     if(rp&&rp.id){
-      a.open(getProfileUrl(rp),"_blank");
+      ev.preventDefault();
+      ev.stopPropagation();
+      openPonyProfilePopup(getProfileUrl(rp));
       return;
     }
   }
@@ -1777,7 +1828,7 @@ function G(t,e){
     var r=t.username.toLowerCase(),i=a.__ptHF[r]||t.color||th.buttonColor||"#ec4899";
     var isDisabled=Boolean(a.__ptHFD&&a.__ptHFD[r]);
     var nameHtml=rp
-      ?'<a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a><span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 4px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\u{1F984}</span>'
+      ?'<a href="'+H(getProfileUrl(rp))+'" data-pony-profile="'+H(rp.id)+'" data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Open '+H(rp.name)+' profile popup">'+H(t.username)+'</a><span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 4px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\u{1F984}</span>'
       :'<div data-friend-label="'+H(r)+'" style="font-weight:bold;color:'+i+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+H(t.username)+'</div>';
     n.innerHTML=
       '<div style="display:flex;align-items:center;gap:4px;flex:1;overflow:hidden;">'+
@@ -1792,7 +1843,7 @@ function G(t,e){
     if(linkEl){
       linkEl.onmouseenter=function(){linkEl.style.textDecoration="underline";};
       linkEl.onmouseleave=function(){linkEl.style.textDecoration="none";};
-      linkEl.onclick=function(ev){ev.stopPropagation();};
+      linkEl.onclick=function(ev){ev.preventDefault();ev.stopPropagation();openPonyProfilePopup(getProfileUrl(rp));};
     }
   }else{
     var o=t.channel&&t.channel.toLowerCase()!=="say"?'<span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:10px;padding:1px 4px;border-radius:4px;text-transform:uppercase;opacity:0.85;flex-shrink:0;">'+H(t.channel)+"</span>":"";
@@ -1800,14 +1851,14 @@ function G(t,e){
       ?'<span title="Friended" style="display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:999px;background:#10b981;color:#ffffff;font-size:10px;font-weight:bold;flex-shrink:0;line-height:1;">&#10003;</span>'
       :"";
     var allNameHtml=rp
-      ?'<div style="display:flex;align-items:center;gap:4px;flex:1;overflow:hidden;"><a href="'+H(getProfileUrl(rp))+'" target="_blank" rel="noopener noreferrer" data-pony-profile="'+H(rp.id)+'" style="font-weight:bold;color:'+th.textColor+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Click to open '+H(rp.name)+' profile in a new tab">'+H(t.username)+'</a><span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 4px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\u{1F984}</span></div>'
+      ?'<div style="display:flex;align-items:center;gap:4px;flex:1;overflow:hidden;"><a href="'+H(getProfileUrl(rp))+'" data-pony-profile="'+H(rp.id)+'" style="font-weight:bold;color:'+th.textColor+';font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer;" title="Click to open '+H(rp.name)+' profile popup">'+H(t.username)+'</a><span style="background:'+th.buttonColor+';color:'+th.buttonTextColor+';font-size:9px;padding:1px 4px;border-radius:999px;flex-shrink:0;opacity:0.9;" title="Registered on Pony Network">\u{1F984}</span></div>'
       :'<div style="font-weight:bold;color:'+th.textColor+';font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="Click to add friend">'+H(t.username)+"</div>";
     n.innerHTML=allNameHtml+friendedCheck+o+'<div style="color:'+th.textColor+';opacity:0.6;font-size:11px;flex-shrink:0;">'+new Date(t.timestamp).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+"</div>";
     var allLinkEl=n.querySelector("a[data-pony-profile]");
     if(allLinkEl){
       allLinkEl.onmouseenter=function(){allLinkEl.style.textDecoration="underline";};
       allLinkEl.onmouseleave=function(){allLinkEl.style.textDecoration="none";};
-      allLinkEl.onclick=function(ev){ev.stopPropagation();};
+      allLinkEl.onclick=function(ev){ev.preventDefault();ev.stopPropagation();openPonyProfilePopup(getProfileUrl(rp));};
     }
     n.onclick=function(l){
       if(l.target.tagName==="INPUT"||l.target.tagName==="BUTTON"||l.target.tagName==="A"||(l.target.closest&&l.target.closest("a")))return;
@@ -1935,7 +1986,7 @@ function gt(){
   var transBorders=Boolean(th.bookmarkletTransparentBorders);
   var t=J("div");
   t.id="pt-friends-only-modal";
-  t.style.cssText="display:none;position:fixed;top:16px;right:14px;width:390px;height:440px;min-width:300px;min-height:220px;background:var(--pt-bg);color:"+th.textColor+";border-radius:12px;border:2px solid var(--pt-border);box-shadow:0 12px 40px rgba(0,0,0,0.85);z-index:2147483647;font-family:system-ui,-apple-system,sans-serif;flex-direction:column;overflow:hidden;resize:both;";
+  t.style.cssText="display:none;position:fixed;top:16px;right:14px;width:300px;height:220px;min-width:300px;min-height:220px;background:var(--pt-bg);color:"+th.textColor+";border-radius:12px;border:2px solid var(--pt-border);box-shadow:0 12px 40px rgba(0,0,0,0.85);z-index:2147483647;font-family:system-ui,-apple-system,sans-serif;flex-direction:column;overflow:hidden;resize:both;";
   t.innerHTML=
     '<div id="pt-fo-header" style="padding:5px 6px;background:transparent;border-bottom:1px solid var(--pt-border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;cursor:move;gap:4px;">'+
       '<span style="font-size:12px;font-weight:bold;color:'+th.textColor+';white-space:nowrap;">Pony Friends</span>'+
@@ -2064,7 +2115,7 @@ function gt(){
     if(borderChk) borderChk.checked=Boolean(curTh.bookmarkletTransparentBorders);
     if(stBtn){
       stBtn.style.background=a.__ptSettingsVisible?curTh.buttonColor:"transparent";
-      stBtn.style.color=a.__ptSettingsVisible?curTh.buttonTextColor:th.textColor;
+      stBtn.style.color=a.__ptSettingsVisible?curTh.buttonTextColor:curTh.textColor;
       stBtn.style.border=curBorderVal;
     }
   }
@@ -2186,7 +2237,8 @@ function toggleModalState(forceOpen){
 }
 var existingModal=c("pt-friends-only-modal");
 if(existingModal){
-  applyTheme();
+  applyTheme(T());
+  w();
   unlockAudio();
   toggleModalState(!1);
   return;
@@ -2234,6 +2286,17 @@ if(a.__ptChatClickHandler){
 }
 a.__ptChatClickHandler=handleChatNameClick;
 u.addEventListener("click",handleChatNameClick,!0);
+if(!a.__ptThemeMsgBound){
+  a.__ptThemeMsgBound=!0;
+  a.addEventListener("message",function(ev){
+    try{
+      if(ev&&ev.data&&ev.data.type==="PONY_NETWORK_THEME_SYNC"&&ev.data.theme){
+        applyTheme(ev.data.theme);
+        try{typeof localStorage!=="undefined"&&localStorage.setItem("pt_bookmarklet_theme",JSON.stringify(ev.data.theme));}catch(e){}
+      }
+    }catch(e){}
+  });
+}
 setInterval(ot,3000);
 dt();
 toggleModalState(!0);

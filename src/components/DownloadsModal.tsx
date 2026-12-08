@@ -90,8 +90,8 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     };
   }, [isOpen, user, currentUserPony?.id]);
 
-  const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
-  const effectiveBorderHoverColor = theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor;
+  const effectiveBorderColor = theme.transparentAllBorders || theme.bookmarkletTransparentBorders ? 'transparent' : theme.borderColor;
+  const effectiveBorderHoverColor = theme.transparentAllBorders || theme.bookmarkletTransparentBorders ? 'transparent' : theme.borderHoverColor;
 
   const bookmarkletHref = useMemo(() => {
     return buildPonyFriendsBookmarklet({
@@ -108,7 +108,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
         buttonColor: theme.buttonColor,
         buttonTextColor: theme.buttonTextColor,
         bookmarkletBgOpacity: theme.bookmarkletBgOpacity ?? 1,
-        bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders),
+        bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders || theme.transparentAllBorders),
       },
     });
   }, [
@@ -125,6 +125,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     theme.buttonTextColor,
     theme.bookmarkletBgOpacity,
     theme.bookmarkletTransparentBorders,
+    theme.transparentAllBorders,
   ]);
 
   if (!isOpen) return null;

@@ -239,6 +239,28 @@ export default function App() {
     const popupVal = params.get('popup')?.trim().toLowerCase();
     return popupVal === '1' || popupVal === 'true';
   });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.opener) {
+      try {
+        const themePayload = {
+          type: 'PONY_NETWORK_THEME_SYNC',
+          theme: {
+            bgColor: theme.bgColor,
+            textColor: theme.textColor,
+            borderColor: theme.transparentAllBorders ? 'transparent' : theme.borderColor,
+            borderHoverColor: theme.transparentAllBorders ? 'transparent' : theme.borderHoverColor,
+            buttonColor: theme.buttonColor,
+            buttonTextColor: theme.buttonTextColor,
+            bookmarkletBgOpacity: typeof theme.bookmarkletBgOpacity === 'number' ? theme.bookmarkletBgOpacity : 1,
+            bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders || theme.transparentAllBorders),
+          },
+        };
+        window.opener.postMessage(themePayload, '*');
+      } catch {}
+    }
+  }, [isPopupMode, theme]);
+
   const [deepLinkNotFound, setDeepLinkNotFound] = useState(false);
 
   const [isOnboardingOpen, setIsOnboardingOpen] = useState<boolean>(() => {
@@ -1922,7 +1944,7 @@ export default function App() {
       buttonColor: theme.buttonColor,
       buttonTextColor: theme.buttonTextColor,
       bookmarkletBgOpacity: typeof theme.bookmarkletBgOpacity === 'number' ? theme.bookmarkletBgOpacity : 1,
-      bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders),
+      bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders || theme.transparentAllBorders),
     };
     const scopedDailyGifts: Record<string, string> = {};
     Object.entries(dailyFreeGifts || {}).forEach(([k, v]) => {

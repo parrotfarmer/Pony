@@ -44,7 +44,7 @@ export function buildPonyFriendsBookmarklet({
 
   const config = {
     appOrigin: safeOrigin,
-    profileBaseUrl: 'https://parrotfarmer.github.io/Pony/',
+    profileBaseUrl: safeOrigin ? `${safeOrigin}/` : 'https://parrotfarmer.github.io/Pony/',
     addFriendUrl: `${safeOrigin}/api/add-friend`,
     removeFriendUrl: `${safeOrigin}/api/remove-friend`,
     registeredPoniesUrl: `${safeOrigin}/api/registered-ponies`,
@@ -56,11 +56,11 @@ export function buildPonyFriendsBookmarklet({
     seedPonies: compactSeed,
     connectedPonyIds: uniqueConnectedIds,
     theme: {
-      bgColor: theme.bgColor || '#0c0a1d',
-      textColor: theme.textColor || '#f1f5f9',
-      borderColor: theme.borderColor || '#a855f7',
-      borderHoverColor: theme.borderHoverColor || '#ec4899',
-      buttonColor: theme.buttonColor || '#db2777',
+      bgColor: theme.bgColor || '#030712',
+      textColor: theme.textColor || '#f9fafb',
+      borderColor: theme.borderColor || '#06b6d4',
+      borderHoverColor: theme.borderHoverColor || '#38bdf8',
+      buttonColor: theme.buttonColor || '#3b82f6',
       buttonTextColor: theme.buttonTextColor || '#ffffff',
       bookmarkletBgOpacity: typeof theme.bookmarkletBgOpacity === 'number' ? theme.bookmarkletBgOpacity : 1,
       bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders),

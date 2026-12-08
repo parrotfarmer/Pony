@@ -768,13 +768,17 @@ async function startServer() {
       }
     }
 
+    const userTheme = effectiveUid ? (themeByUid.get(effectiveUid) || null) : null;
+    const activeTheme = userTheme || (themeByUid.size > 0 ? Array.from(themeByUid.values())[themeByUid.size - 1] : null);
+
     res.json({
       ponies: cachedRegisteredPonies,
       todayStr: getTodayUtcDateStr(),
+      ...(activeTheme ? { theme: activeTheme } : {}),
       ...(effectiveUid
         ? {
             connectedPonyIds: connectedPoniesByUid.get(effectiveUid) || [],
-            theme: themeByUid.get(effectiveUid) || null,
+            theme: activeTheme,
             dailyFreeGifts: getScopedDailyGiftsForPony(effectiveUid, effectivePonyId),
           }
         : {}),
@@ -821,11 +825,11 @@ async function startServer() {
       const rawOpacity = typeof t.bookmarkletBgOpacity === 'number' ? t.bookmarkletBgOpacity : 1;
       const clampedOpacity = Math.max(0.1, Math.min(1, Number.isFinite(rawOpacity) ? rawOpacity : 1));
       themeByUid.set(uid, {
-        bgColor: sanitizeColor(t.bgColor, '#0c0a1d'),
-        textColor: sanitizeColor(t.textColor, '#f1f5f9'),
-        borderColor: sanitizeColor(t.borderColor, '#a855f7'),
-        borderHoverColor: sanitizeColor(t.borderHoverColor, '#ec4899'),
-        buttonColor: sanitizeColor(t.buttonColor, '#db2777'),
+        bgColor: sanitizeColor(t.bgColor, '#030712'),
+        textColor: sanitizeColor(t.textColor, '#f9fafb'),
+        borderColor: sanitizeColor(t.borderColor, '#06b6d4'),
+        borderHoverColor: sanitizeColor(t.borderHoverColor, '#38bdf8'),
+        buttonColor: sanitizeColor(t.buttonColor, '#3b82f6'),
         buttonTextColor: sanitizeColor(t.buttonTextColor, '#ffffff'),
         bookmarkletBgOpacity: clampedOpacity,
         bookmarkletTransparentBorders: Boolean(t.bookmarkletTransparentBorders),
