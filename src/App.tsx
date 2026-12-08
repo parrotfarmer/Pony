@@ -241,6 +241,8 @@ export default function App() {
   });
 
   useEffect(() => {
+    // When in popup mode (viewing another pony profile), NEVER sync the visited pony's theme back to the opener bookmarklet
+    if (isPopupMode) return;
     if (typeof window !== 'undefined' && window.opener) {
       try {
         const themePayload = {
@@ -260,6 +262,16 @@ export default function App() {
       } catch {}
     }
   }, [isPopupMode, theme]);
+
+  useEffect(() => {
+    if (isPopupMode && typeof window !== 'undefined') {
+      try {
+        if (window.innerHeight && window.innerHeight < 567) {
+          window.resizeBy(0, 567 - window.innerHeight);
+        }
+      } catch {}
+    }
+  }, [isPopupMode]);
 
   const [deepLinkNotFound, setDeepLinkNotFound] = useState(false);
 

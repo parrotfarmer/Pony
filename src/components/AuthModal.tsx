@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
-import { X, LogIn, UserPlus, CheckCircle2, KeyRound, Mail, ArrowLeft, AlertTriangle, Shield, ScrollText } from 'lucide-react';
+import { X, LogIn, UserPlus, CheckCircle2, KeyRound, Mail, ArrowLeft, AlertTriangle } from 'lucide-react';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 import { TermsOfServiceModal } from './TermsOfServiceModal';
 
@@ -137,7 +137,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
           >
             <button
               type="button"
-              onClick={() => { setMode('signin'); setSuccessMsg(null); }}
+              onClick={() => { setMode('signin'); setSuccessMsg(null); setErrorMsg(null); }}
               className="py-2 font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 border cursor-pointer"
               style={mode === 'signin' ? {
                 backgroundColor: theme.buttonColor,
@@ -154,7 +154,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
             </button>
             <button
               type="button"
-              onClick={() => { setMode('register'); setSuccessMsg(null); }}
+              onClick={() => { setMode('register'); setSuccessMsg(null); setErrorMsg(null); }}
               className="py-2 font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 border cursor-pointer"
               style={mode === 'register' ? {
                 backgroundColor: theme.buttonColor,
@@ -231,6 +231,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
                     onClick={() => {
                       setMode('forgot_password');
                       setSuccessMsg(null);
+                      setErrorMsg(null);
                     }}
                     className="text-[11px] hover:underline transition-colors cursor-pointer"
                     style={{ color: theme.buttonColor }}
@@ -292,6 +293,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
                 onClick={() => {
                   setMode('signin');
                   setSuccessMsg(null);
+                  setErrorMsg(null);
                 }}
                 className="w-full py-2 rounded-xl font-semibold border flex items-center justify-center gap-1.5 transition-all hover:opacity-80 cursor-pointer theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -349,10 +351,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
                         setShowInternalTerms(true);
                       }
                     }}
-                    className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity inline-flex items-center gap-1"
+                    className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity"
                     style={{ color: theme.textColor }}
                   >
-                    <ScrollText className="w-3 h-3 opacity-70" />
                     <span>Terms of Service</span>
                   </button>
                   <span className="text-[11px] opacity-40" style={{ color: theme.textColor }}>·</span>
@@ -365,10 +366,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
                         setShowInternalPrivacy(true);
                       }
                     }}
-                    className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity inline-flex items-center gap-1"
+                    className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity"
                     style={{ color: theme.textColor }}
                   >
-                    <Shield className="w-3 h-3 opacity-70" />
                     <span>Privacy Policy</span>
                   </button>
                 </div>

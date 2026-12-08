@@ -11,8 +11,6 @@ import {
   Smile,
   Mail,
   ArrowLeft,
-  Shield,
-  ScrollText,
 } from 'lucide-react';
 import { ImageCropperModal } from './ImageCropperModal';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
@@ -38,7 +36,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
   onUpdateProfileDisplayName,
   canAddPony = true,
 }) => {
-  const { user, signInWithGoogle, registerWithEmail, signInWithEmail, resetPassword } = useAuth();
+  const { user, signInWithGoogle, registerWithEmail, signInWithEmail, resetPassword, bannedNotice, clearBannedNotice } = useAuth();
   const { theme, adminSettings, markOnboardingCompleted } = useSettings();
   const [showInternalPrivacy, setShowInternalPrivacy] = useState(false);
   const [showInternalTerms, setShowInternalTerms] = useState(false);
@@ -51,6 +49,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [authSuccessMsg, setAuthSuccessMsg] = useState<string | null>(null);
+  const [authErrorMsg, setAuthErrorMsg] = useState<string | null>(null);
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
 
   // Pony Creation Form State (mirrors AddPonyModal)
@@ -79,6 +78,8 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
       setEmail('');
       setPassword('');
       setDisplayName('');
+      setAuthSuccessMsg(null);
+      setAuthErrorMsg(null);
       setPonyName('');
       setSpecies('');
       setElement('');
@@ -177,6 +178,8 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthSuccessMsg(null);
+    setAuthErrorMsg(null);
+    clearBannedNotice();
     setIsSubmittingAuth(true);
 
     try {
@@ -198,8 +201,8 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
         await resetPassword(email.trim());
         setAuthSuccessMsg(`Password reset link sent to ${email.trim()}! Please check your email inbox and spam folder.`);
       }
-    } catch {
-      window.location.reload();
+    } catch (err: any) {
+      setAuthErrorMsg(err?.message || 'Authentication failed. Please check your details and try again.');
     } finally {
       setIsSubmittingAuth(false);
     }
@@ -207,14 +210,16 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
 
   const handleGoogleSignIn = async () => {
     setAuthSuccessMsg(null);
+    setAuthErrorMsg(null);
+    clearBannedNotice();
     setIsSubmittingAuth(true);
     try {
       const signedIn = await signInWithGoogle();
       if (signedIn) {
         setStep('create_pony');
       }
-    } catch {
-      window.location.reload();
+    } catch (err: any) {
+      setAuthErrorMsg(err?.message || 'Unable to sign in with Google. Please try again.');
     } finally {
       setIsSubmittingAuth(false);
     }
@@ -345,7 +350,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
               >
                 <button
                   type="button"
-                  onClick={() => { setAuthMode('register'); setAuthSuccessMsg(null); }}
+                  onClick={() => { setAuthMode('register'); setAuthSuccessMsg(null); setAuthErrorMsg(null); clearBannedNotice(); }}
                   className={`py-2 font-bold rounded-lg transition-all cursor-pointer ${
                     authMode === 'register' ? '' : 'opacity-70 hover:opacity-100'
                   }`}
@@ -358,7 +363,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setAuthMode('signin'); setAuthSuccessMsg(null); }}
+                  onClick={() => { setAuthMode('signin'); setAuthSuccessMsg(null); setAuthErrorMsg(null); clearBannedNotice(); }}
                   className={`py-2 font-bold rounded-lg transition-all cursor-pointer ${
                     authMode === 'signin' ? '' : 'opacity-70 hover:opacity-100'
                   }`}
@@ -372,8 +377,15 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
               </div>
             )}
 
+            {(authErrorMsg || bannedNotice) && (
+              <div className="p-3 rounded-xl bg-red-950/80 border border-red-500/40 text-red-200 text-xs flex items-start gap-2 max-w-md mx-auto">
+                <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                <span>{authErrorMsg || bannedNotice}</span>
+              </div>
+            )}
+
             {authSuccessMsg && (
-              <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 text-xs flex items-center gap-2">
+              <div className="p-3 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 text-xs flex items-center gap-2 max-w-md mx-auto">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                 <span>{authSuccessMsg}</span>
               </div>
@@ -424,6 +436,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                         onClick={() => {
                           setAuthMode('forgot_password');
                           setAuthSuccessMsg(null);
+                          setAuthErrorMsg(null);
                         }}
                         className="text-[11px] hover:underline transition-colors cursor-pointer"
                         style={{ color: theme.buttonColor }}
@@ -479,6 +492,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     onClick={() => {
                       setAuthMode('signin');
                       setAuthSuccessMsg(null);
+                      setAuthErrorMsg(null);
                     }}
                     className="w-full py-2 rounded-xl hover:opacity-80 font-semibold border flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -508,20 +522,18 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setShowInternalTerms(true)}
-                        className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity inline-flex items-center gap-1"
+                        className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity"
                         style={{ color: theme.textColor }}
                       >
-                        <ScrollText className="w-3 h-3 opacity-70" />
                         <span>Terms of Service</span>
                       </button>
                       <span className="text-[11px] opacity-40" style={{ color: theme.textColor }}>·</span>
                       <button
                         type="button"
                         onClick={() => setShowInternalPrivacy(true)}
-                        className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity inline-flex items-center gap-1"
+                        className="text-[11px] hover:underline cursor-pointer opacity-70 hover:opacity-100 transition-opacity"
                         style={{ color: theme.textColor }}
                       >
-                        <Shield className="w-3 h-3 opacity-70" />
                         <span>Privacy Policy</span>
                       </button>
                     </div>

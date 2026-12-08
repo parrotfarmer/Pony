@@ -252,6 +252,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsub();
   }, [user?.uid]);
 
+const EXPECTED_INPUT_AUTH_CODES = new Set([
+  'auth/invalid-credential',
+  'auth/wrong-password',
+  'auth/user-not-found',
+  'auth/invalid-email',
+  'auth/email-already-in-use',
+  'auth/weak-password',
+  'auth/too-many-requests',
+  'auth/user-disabled',
+]);
+
+function formatAuthError(err: any, fallbackMessage: string): Error {
+  const code = typeof err?.code === 'string' ? err.code : '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return new Error('Incorrect email or password. Please try again or use "Forgot password?".');
+    case 'auth/invalid-email':
+      return new Error('Please enter a valid email address.');
+    case 'auth/email-already-in-use':
+      return new Error('An account with this email already exists. Try signing in instead.');
+    case 'auth/weak-password':
+      return new Error('Password is too weak. Please choose at least 6 characters.');
+    case 'auth/too-many-requests':
+      return new Error('Too many failed attempts. Please wait a moment and try again.');
+    case 'auth/user-disabled':
+      return new Error('This account has been disabled.');
+    case 'auth/operation-not-allowed':
+      return new Error('Email/Password sign-in is not enabled for this project. Try Google Account or contact support.');
+    case 'auth/network-request-failed':
+      return new Error('Network error while connecting to authentication service. Please check your connection.');
+    case 'auth/popup-blocked':
+      return new Error('Sign-in popup was blocked by your browser. Please allow popups and try again.');
+    default:
+      if (err instanceof Error) return err;
+      return new Error(fallbackMessage);
+  }
+}
+
   const signInWithGoogle = async (): Promise<boolean> => {
     setBannedNotice(null);
     try {
@@ -269,33 +309,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ) {
         return false;
       }
-      console.error('Google Sign In Popup Error:', err);
-      throw err;
+      if (!EXPECTED_INPUT_AUTH_CODES.has(err?.code)) {
+        console.warn('Google Sign In Popup Error:', err);
+      }
+      throw formatAuthError(err, 'Unable to sign in with Google. Please try again.');
     }
   };
 
   const registerWithEmail = async (email: string, pass: string, displayName: string) => {
     setBannedNotice(null);
     try {
-      const res = await createUserWithEmailAndPassword(auth, email, pass);
+      const res = await createUserWithEmailAndPassword(auth, email.trim(), pass);
       if (displayName) {
         await updateProfile(res.user, { displayName });
       }
       await fetchOrCreateProfile(res.user, true);
-    } catch (err) {
-      console.error('Registration error:', err);
-      throw err;
+    } catch (err: any) {
+      if (!EXPECTED_INPUT_AUTH_CODES.has(err?.code)) {
+        console.warn('Registration error:', err);
+      }
+      throw formatAuthError(err, 'Unable to create account. Please check your details and try again.');
     }
   };
 
   const signInWithEmail = async (email: string, pass: string) => {
     setBannedNotice(null);
     try {
-      const res = await signInWithEmailAndPassword(auth, email, pass);
+      const res = await signInWithEmailAndPassword(auth, email.trim(), pass);
       await fetchOrCreateProfile(res.user, true);
-    } catch (err) {
-      console.error('Login error:', err);
-      throw err;
+    } catch (err: any) {
+      if (!EXPECTED_INPUT_AUTH_CODES.has(err?.code)) {
+        console.warn('Login error:', err);
+      }
+      throw formatAuthError(err, 'Incorrect email or password. Please try again.');
     }
   };
 
@@ -306,9 +352,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-    } catch (err) {
-      console.error('Password reset error:', err);
-      throw err;
+    } catch (err: any) {
+      if (!EXPECTED_INPUT_AUTH_CODES.has(err?.code)) {
+        console.warn('Password reset error:', err);
+      }
+      throw formatAuthError(err, 'Unable to send password reset link. Please try again.');
     }
   };
 
@@ -318,9 +366,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     try {
       await sendEmailVerification(auth.currentUser);
-    } catch (err) {
-      console.error('Email verification error:', err);
-      throw err;
+    } catch (err: any) {
+      console.warn('Email verification error:', err);
+      throw formatAuthError(err, 'Unable to send verification email.');
     }
   };
 

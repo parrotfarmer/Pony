@@ -358,7 +358,7 @@ function getProfileUrl(rp){
 }
 function openPonyProfilePopup(url){
   var pw=Math.min(360,Math.max(300,(a.screen&&a.screen.availWidth?a.screen.availWidth:1200)-40));
-  var ph=Math.min(585,Math.max(420,(a.screen&&a.screen.availHeight?a.screen.availHeight:900)-60));
+  var ph=Math.min(643,Math.max(500,(a.screen&&a.screen.availHeight?a.screen.availHeight:900)-40));
   var px=Math.max(0,Math.round((a.screenX||0)+((a.outerWidth||pw)-pw)/2));
   var py=Math.max(0,Math.round((a.screenY||0)+((a.outerHeight||ph)-ph)/2));
   var win=a.open(url,"pt_pony_profile","popup=yes,width="+pw+",height="+ph+",left="+px+",top="+py+",menubar=no,toolbar=no,location=no,status=no,resizable=yes,scrollbars=yes");
@@ -1075,6 +1075,12 @@ function canUseFetchForUrl(targetUrl){
   }catch(e){return !1;}
 }
 function syncRegisteredPonies(){
+  try{
+    var host=(a.location&&a.location.hostname||"").toLowerCase();
+    if(host==="pony.town"||host.endsWith(".pony.town")){
+      return; // pony.town CSP connect-src blocks cross-origin fetch; seed ponies already baked into bookmarklet
+    }
+  }catch(e){}
   var rawUrls=[CFG.registeredPoniesUrl];
   if(CFG.registeredPoniesUrl.indexOf("ais-dev-")<0&&CFG.registeredPoniesUrl.indexOf("ais-pre-")<0){
     rawUrls.push("https://ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app/api/registered-ponies");
@@ -2048,6 +2054,7 @@ function gt(){
         '<button id="pt-fo-copy-all" class="pt-fo-btn-primary" style="flex:1;background:'+th.buttonColor+';color:'+th.buttonTextColor+';border:1px solid var(--pt-border);padding:3px 5px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">Copy Names</button>'+
         '<button id="pt-fo-save-txt" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">.TXT</button>'+
         '<button id="pt-fo-save-json" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">.JSON</button>'+
+        '<button type="button" id="pt-fo-refresh-theme-btn" class="pt-fo-btn-secondary" style="background:transparent;color:'+th.textColor+';border:1px solid var(--pt-border);padding:3px 6px;border-radius:6px;font-size:13px;line-height:1;font-weight:bold;cursor:pointer;white-space:nowrap;" title="Refresh theme: restores bookmarklet colors to match your saved theme from Pony Network">&#8635;</button>'+
         '<button id="pt-fo-reset-btn" style="background:#ef4444;color:white;border:none;padding:3px 6px;border-radius:6px;font-size:11px;font-weight:bold;cursor:pointer;white-space:nowrap;">Reset</button>'+
       '</div>'+
     '</div>'+
@@ -2196,6 +2203,26 @@ function gt(){
       ?(clearTimeout(b),b=null,f.textContent="Reset",f.style.background="#ef4444",h==="all"?(U.clear(),a.__ptCF.length=0):(a.__ptAF.length=0,a.__ptHF={},nt()),w(),A(!0),F(!0))
       :(f.textContent="Confirm?",f.style.background="#dc2626",b=setTimeout(function(){f.textContent="Reset";f.style.background="#ef4444";},3000));
   };
+  var refThBtn=c("pt-fo-refresh-theme-btn");
+  refThBtn&&(refThBtn.onclick=function(){
+    try{
+      if(typeof localStorage!=="undefined"){
+        var cfgTh=JSON.stringify(CFG.theme||{});
+        localStorage.setItem("pt_bookmarklet_theme",cfgTh);
+        localStorage.setItem("pt_bookmarklet_cfg_theme",cfgTh);
+      }
+    }catch(e){}
+    a.__ptTH=Object.assign({},CFG.theme||{});
+    applyTheme(a.__ptTH);
+    refThBtn.textContent="✓";
+    refThBtn.title="Theme restored to match website!";
+    setTimeout(function(){
+      if(refThBtn){
+        refThBtn.innerHTML="&#8635;";
+        refThBtn.title="Refresh theme: restores bookmarklet colors to match your saved theme from Pony Network";
+      }
+    },1200);
+  });
   L();
 }
 function hideModalForBackground(){
@@ -2291,6 +2318,7 @@ if(!a.__ptThemeMsgBound){
   a.addEventListener("message",function(ev){
     try{
       if(ev&&ev.data&&ev.data.type==="PONY_NETWORK_THEME_SYNC"&&ev.data.theme){
+        if(ev.data.isPopupProfile)return;
         applyTheme(ev.data.theme);
         try{typeof localStorage!=="undefined"&&localStorage.setItem("pt_bookmarklet_theme",JSON.stringify(ev.data.theme));}catch(e){}
       }
