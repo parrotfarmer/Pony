@@ -26,14 +26,14 @@ export interface BuildBookmarkletOptions {
   theme: BookmarkletTheme;
 }
 
-export function buildPonyFriendsBookmarklet({
+function buildPonyFriendsConfig({
   appOrigin,
   syncToken,
   sourcePonyId,
   registeredPonies,
   connectedPonyIds,
   theme,
-}: BuildBookmarkletOptions): string {
+}: BuildBookmarkletOptions) {
   const safeOrigin = (appOrigin || '').replace(/\/+$/, '');
   const compactSeed = registeredPonies
     .filter((p) => p && p.id && p.name)
@@ -42,7 +42,7 @@ export function buildPonyFriendsBookmarklet({
 
   const uniqueConnectedIds = Array.from(new Set(connectedPonyIds.filter(Boolean))).slice(0, 400);
 
-  const config = {
+  return {
     appOrigin: safeOrigin && /^https?:\/\//i.test(safeOrigin) ? safeOrigin : '',
     profileBaseUrl: safeOrigin && /^https?:\/\//i.test(safeOrigin) ? `${safeOrigin}/` : 'https://parrotfarmer.github.io/Pony/',
     addFriendUrl: safeOrigin && /^https?:\/\//i.test(safeOrigin) ? `${safeOrigin}/api/add-friend` : '',
@@ -66,15 +66,106 @@ export function buildPonyFriendsBookmarklet({
       bookmarkletTransparentBorders: Boolean(theme.bookmarkletTransparentBorders),
     },
   };
+}
 
-  // Run inline in the javascript: URI so pony.town's script-src-elem CSP cannot block external script tags,
-  // using minified code + minimal URI encoding (encodeURI + # escape) to keep the URL as short as possible.
-  const configJson = JSON.stringify(config)
+function serializeBookmarkletConfig(config: ReturnType<typeof buildPonyFriendsConfig>): string {
+  return JSON.stringify(config)
     .replace(/</g, '\\u003c')
     .replace(/>/g, '\\u003e')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029');
-  const scriptBody = `${PONY_FRIENDS_BOOKMARKLET_RUNNER}(window,document,${configJson});`;
+}
+
+function getPonyFriendsRunnerFunction(): string {
+  return PONY_FRIENDS_BOOKMARKLET_RUNNER
+    .trim()
+    .replace(/;\s*$/, '')
+    .replace(/\)\s*\(\s*window\s*,\s*document\s*\)$/, ')');
+}
+
+export function buildPonyFriendsBookmarklet(options: BuildBookmarkletOptions): string {
+  const config = buildPonyFriendsConfig(options);
+  const configJson = serializeBookmarkletConfig(config);
+  const runnerFn = getPonyFriendsRunnerFunction();
+
+  // Run inline in the javascript: URI so pony.town's script-src-elem CSP cannot block external script tags,
+  // using minified code + minimal URI encoding (encodeURI + # escape) to keep the URL as short as possible.
+  const scriptBody = `${runnerFn}(window,document,${configJson});`;
 
   return `javascript:${encodeURI(scriptBody).replace(/#/g, '%23').replace(/\?/g, '%3F')}`;
+}
+
+export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): string {
+  const config = buildPonyFriendsConfig(options);
+  const configJson = serializeBookmarkletConfig(config);
+  const runnerFn = getPonyFriendsRunnerFunction();
+
+  return [
+    '// ==UserScript==',
+    '// @name         Pony Friends',
+    '// @namespace    https://pony.town/',
+    '// @version      1.0.0',
+    '// @description  Pony Friends chat logger, friend highlighter, login notifications, and Pony Network sync for Pony Town.',
+    '// @match        https://pony.town/*',
+    '// @match        https://*.pony.town/*',
+    '// @grant        GM_registerMenuCommand',
+    '// @grant        unsafeWindow',
+    '// @run-at       document-idle',
+    '// @noframes',
+    '// ==/UserScript==',
+    '',
+    '(function () {',
+    "  'use strict';",
+    '',
+    "  var targetWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;",
+    '  if (targetWin.top !== targetWin.self) return;',
+    '',
+    `  var cfg = ${configJson};`,
+    '',
+    '  function runPonyFriends() {',
+    '    try {',
+    '      targetWin.__PT_CFG = cfg;',
+    '    } catch (err) {}',
+    `    ${runnerFn}(targetWin, document, cfg);`,
+    '  }',
+    '',
+    "  if (typeof GM_registerMenuCommand === 'function') {",
+    "    GM_registerMenuCommand('Toggle Pony Friends', runPonyFriends);",
+    '  }',
+    '',
+    '  if (document.body) {',
+    '    runPonyFriends();',
+    '  } else {',
+    "    document.addEventListener('DOMContentLoaded', runPonyFriends, { once: true });",
+    '  }',
+    '})();',
+    '',
+  ].join('\n');
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function buildPonyFriendsBookmarksHtml(options: BuildBookmarkletOptions): string {
+  const bookmarkletHref = buildPonyFriendsBookmarklet(options);
+  const addDate = Math.floor(Date.now() / 1000);
+
+  return [
+    '<!DOCTYPE NETSCAPE-Bookmark-file-1>',
+    '<!-- This is an automatically generated file.',
+    '     It will be read and overwritten.',
+    '     DO NOT EDIT! -->',
+    '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+    '<TITLE>Bookmarks</TITLE>',
+    '<H1>Bookmarks</H1>',
+    '<DL><p>',
+    `    <DT><A HREF="${escapeHtmlAttr(bookmarkletHref)}" ADD_DATE="${addDate}">Pony Friends</A>`,
+    '</DL><p>',
+    '',
+  ].join('\n');
 }
