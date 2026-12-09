@@ -289,7 +289,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
             </div>
 
             <p className="text-[10px] opacity-70 leading-relaxed" style={{ color: theme.textColor }}>
-              Drag the <strong>Pony Friends</strong> button above to your browser&apos;s bookmarks bar, then click it while on Pony Town. For automatic live syncing when you add or remove connections on the website, install the <strong>Userscript</strong> (Pony Town blocks live background requests from bookmarklets).
+              Drag the <strong>Pony Friends</strong> button above to your browser&apos;s bookmarks bar, then click it while on Pony Town. To reflect connection changes made on the website, replace your saved bookmark and refresh Pony Town.
             </p>
 
             {isUserscriptOpen && (

@@ -212,8 +212,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const lastAuthUidRef = useRef<string | null>(null);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      const nextUid = currentUser?.uid || null;
+      if (lastAuthUidRef.current && lastAuthUidRef.current !== nextUid) {
+        clearLocalAccountCaches(lastAuthUidRef.current);
+      }
+      lastAuthUidRef.current = nextUid;
       setUser(currentUser);
       if (currentUser) {
         try {

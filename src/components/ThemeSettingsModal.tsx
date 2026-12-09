@@ -665,6 +665,9 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
     unlockedPerks: settingsUnlockedPerks,
   } = useSettings();
   const [bgInputUrl, setBgInputUrl] = useState(theme.networkBgImage || '');
+  React.useEffect(() => {
+    setBgInputUrl(theme.networkBgImage || '');
+  }, [theme.networkBgImage]);
   
   // Need to find user's pony to check for perks
   const { user, isAdmin: authIsAdmin } = useAuth();

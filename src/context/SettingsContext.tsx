@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useRef, useCallb
 import {
   collection,
   getDoc,
+  getDocFromServer,
   getDocs,
   addDoc,
   deleteDoc,
@@ -671,40 +672,84 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, []);
 
+  const lastLoadedUidRef = useRef<string | null>(null);
+  const hasSettledAuthRef = useRef<boolean>(false);
+
+  const resetUserScopedSettings = useCallback((clearLocalStorage: boolean) => {
+    if (userSettingsTimerRef.current) {
+      clearTimeout(userSettingsTimerRef.current);
+      userSettingsTimerRef.current = null;
+    }
+    pendingUserSettingsRef.current = null;
+    lastUserSettingsHashRef.current = '';
+    setTheme(DEFAULT_THEME);
+    setSavedThemes([]);
+    setOnboardingCompleted(false);
+    setUnlockedBorders([]);
+    setUnlockedPerks([]);
+    setUnlockedBadges([]);
+    setDailyFreeGifts({});
+    if (clearLocalStorage) {
+      try {
+        localStorage.removeItem('pony_network_custom_theme_v1');
+        localStorage.removeItem('pony_network_saved_themes_v1');
+        localStorage.removeItem('pony_network_onboarding_completed');
+        localStorage.removeItem('unlocked_borders');
+        localStorage.removeItem('unlocked_perks');
+        localStorage.removeItem('unlocked_badges');
+        localStorage.removeItem('pony_free_gifts_map_v1');
+      } catch {}
+    }
+  }, []);
+
   // User-specific settings sync (/userSettings/{uid})
+  const currentUserUid = user?.uid || null;
   useEffect(() => {
-    if (!user) {
-      if (!authLoading) {
-        if (userSettingsTimerRef.current) {
-          clearTimeout(userSettingsTimerRef.current);
-          userSettingsTimerRef.current = null;
-        }
-        pendingUserSettingsRef.current = null;
-        lastUserSettingsHashRef.current = '';
-        setUserSettingsLoaded(false);
-        setOnboardingCompleted(false);
-        setUnlockedBorders([]);
-        setUnlockedPerks([]);
-        setUnlockedBadges([]);
-        setDailyFreeGifts({});
-        try {
-          localStorage.removeItem('pony_network_onboarding_completed');
-          localStorage.removeItem('unlocked_borders');
-          localStorage.removeItem('unlocked_perks');
-          localStorage.removeItem('unlocked_badges');
-          localStorage.removeItem('pony_free_gifts_map_v1');
-        } catch {}
-      }
+    if (authLoading) return;
+
+    if (!currentUserUid) {
+      hasSettledAuthRef.current = true;
+      lastLoadedUidRef.current = null;
+      setUserSettingsLoaded(false);
+      resetUserScopedSettings(true);
       return;
     }
+
+    const isAccountSwitch =
+      lastLoadedUidRef.current !== null && lastLoadedUidRef.current !== currentUserUid;
+    if (isAccountSwitch) {
+      resetUserScopedSettings(true);
+    } else if (hasSettledAuthRef.current && lastLoadedUidRef.current === null) {
+      if (userSettingsTimerRef.current) {
+        clearTimeout(userSettingsTimerRef.current);
+        userSettingsTimerRef.current = null;
+      }
+      pendingUserSettingsRef.current = null;
+      lastUserSettingsHashRef.current = '';
+    }
+
+    hasSettledAuthRef.current = true;
+    lastLoadedUidRef.current = currentUserUid;
 
     let cancelled = false;
     setUserSettingsLoaded(false);
 
     const loadUserSettingsOnce = async () => {
       try {
-        const snap = await getDoc(doc(db, 'userSettings', user.uid));
-        if (cancelled || !snap.exists()) return;
+        const userSettingsRef = doc(db, 'userSettings', currentUserUid);
+        let snap;
+        try {
+          snap = await getDocFromServer(userSettingsRef);
+        } catch {
+          snap = await getDoc(userSettingsRef);
+        }
+        if (cancelled) return;
+
+        if (!snap.exists()) {
+          resetUserScopedSettings(true);
+          return;
+        }
+
         const data = snap.data() as UserSettingsDoc;
         if (data.theme) {
           const mergedTheme = { ...DEFAULT_THEME, ...data.theme };
@@ -712,43 +757,86 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           try {
             localStorage.setItem('pony_network_custom_theme_v1', JSON.stringify(mergedTheme));
           } catch {}
+        } else {
+          setTheme(DEFAULT_THEME);
+          try {
+            localStorage.removeItem('pony_network_custom_theme_v1');
+          } catch {}
         }
+
         if (Array.isArray(data.savedThemes)) {
           setSavedThemes(data.savedThemes);
           try {
             localStorage.setItem('pony_network_saved_themes_v1', JSON.stringify(data.savedThemes));
           } catch {}
+        } else {
+          setSavedThemes([]);
+          try {
+            localStorage.removeItem('pony_network_saved_themes_v1');
+          } catch {}
         }
+
         if (Array.isArray(data.unlockedBorders)) {
           setUnlockedBorders(data.unlockedBorders);
           try {
             localStorage.setItem('unlocked_borders', JSON.stringify(data.unlockedBorders));
           } catch {}
+        } else {
+          setUnlockedBorders([]);
+          try {
+            localStorage.removeItem('unlocked_borders');
+          } catch {}
         }
+
         if (Array.isArray(data.unlockedPerks)) {
           setUnlockedPerks(data.unlockedPerks);
           try {
             localStorage.setItem('unlocked_perks', JSON.stringify(data.unlockedPerks));
           } catch {}
+        } else {
+          setUnlockedPerks([]);
+          try {
+            localStorage.removeItem('unlocked_perks');
+          } catch {}
         }
+
         if (Array.isArray(data.unlockedBadges)) {
           setUnlockedBadges(data.unlockedBadges);
           try {
             localStorage.setItem('unlocked_badges', JSON.stringify(data.unlockedBadges));
           } catch {}
+        } else {
+          setUnlockedBadges([]);
+          try {
+            localStorage.removeItem('unlocked_badges');
+          } catch {}
         }
+
         if (data.dailyFreeGifts && typeof data.dailyFreeGifts === 'object') {
           setDailyFreeGifts(data.dailyFreeGifts);
           try {
             localStorage.setItem('pony_free_gifts_map_v1', JSON.stringify(data.dailyFreeGifts));
           } catch {}
+        } else {
+          setDailyFreeGifts({});
+          try {
+            localStorage.removeItem('pony_free_gifts_map_v1');
+          } catch {}
         }
+
         if (typeof data.onboardingCompleted === 'boolean') {
           setOnboardingCompleted(data.onboardingCompleted);
           try {
             if (data.onboardingCompleted) {
               localStorage.setItem('pony_network_onboarding_completed', 'true');
+            } else {
+              localStorage.removeItem('pony_network_onboarding_completed');
             }
+          } catch {}
+        } else {
+          setOnboardingCompleted(false);
+          try {
+            localStorage.removeItem('pony_network_onboarding_completed');
           } catch {}
         }
       } catch (err) {
@@ -765,7 +853,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       cancelled = true;
     };
-  }, [user, authLoading]);
+  }, [currentUserUid, authLoading, resetUserScopedSettings]);
 
   const updateAdminSettings = async (partial: Partial<AdminAppSettings>) => {
     if (!isAdmin) return;
@@ -914,10 +1002,11 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   useEffect(() => {
+    if (!currentUserUid) return;
     try {
       localStorage.setItem('pony_network_custom_theme_v1', JSON.stringify(theme));
     } catch {}
-  }, [theme]);
+  }, [theme, currentUserUid]);
 
   useEffect(() => {
     try {
