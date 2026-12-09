@@ -333,46 +333,56 @@ async function verifyFirebaseIdToken(idToken: string): Promise<string | null> {
 async function fetchPoniesFromFirestoreRest(): Promise<RegisteredPonySummary[]> {
   if (!firebaseConfig.projectId) return cachedRegisteredPonies;
   const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
-  const keyParam = firebaseConfig.apiKey ? `&key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
-  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(dbId)}/documents/ponies?pageSize=500${keyParam}`;
+  const keyParam = firebaseConfig.apiKey ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
+  const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(dbId)}/documents:runQuery${keyParam}`;
 
   try {
     const list: RegisteredPonySummary[] = [];
-    let pageToken = '';
+    const batchSize = 500;
     for (let page = 0; page < 10; page++) {
-      const url = pageToken ? `${baseUrl}&pageToken=${encodeURIComponent(pageToken)}` : baseUrl;
-      const res = await fetch(url);
+      const res = await fetch(queryUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'ponies' }],
+            limit: batchSize,
+            offset: page * batchSize,
+          },
+        }),
+      });
       if (!res.ok) return cachedRegisteredPonies;
-      const data = (await res.json()) as {
-        documents?: Array<{
+      const rows = (await res.json()) as Array<{
+        document?: {
           name?: string;
           fields?: Record<string, { stringValue?: string; booleanValue?: boolean }>;
-        }>;
-        nextPageToken?: string;
-      };
-      if (Array.isArray(data.documents)) {
-        for (const docItem of data.documents) {
-          const fields = docItem.fields || {};
-          const idFromPath = (docItem.name || '').split('/').pop() || '';
-          const id = fields.id?.stringValue || idFromPath;
-          const name = (fields.name?.stringValue || '').trim();
-          if (!id || !name) continue;
-          const rawAvatar = fields.avatarIcon?.stringValue || '💖';
-          const safeAvatar = rawAvatar.startsWith('data:image') ? '💖' : rawAvatar.slice(0, 24);
-          list.push({
-            id: id.slice(0, 128),
-            name: name.slice(0, 128),
-            species: (fields.species?.stringValue || '').slice(0, 64),
-            element: (fields.element?.stringValue || '').slice(0, 64),
-            avatarIcon: safeAvatar,
-            ownerName: (fields.ownerName?.stringValue || '').slice(0, 128),
-            ownerId: (fields.ownerId?.stringValue || '').slice(0, 128),
-            isMainPony: fields.isMainPony?.booleanValue === true,
-          });
-        }
+        };
+      }>;
+      if (!Array.isArray(rows)) break;
+      let docCount = 0;
+      for (const row of rows) {
+        const docItem = row?.document;
+        if (!docItem) continue;
+        docCount++;
+        const fields = docItem.fields || {};
+        const idFromPath = (docItem.name || '').split('/').pop() || '';
+        const id = fields.id?.stringValue || idFromPath;
+        const name = (fields.name?.stringValue || '').trim();
+        if (!id || !name) continue;
+        const rawAvatar = fields.avatarIcon?.stringValue || '💖';
+        const safeAvatar = rawAvatar.startsWith('data:image') ? '💖' : rawAvatar.slice(0, 24);
+        list.push({
+          id: id.slice(0, 128),
+          name: name.slice(0, 128),
+          species: (fields.species?.stringValue || '').slice(0, 64),
+          element: (fields.element?.stringValue || '').slice(0, 64),
+          avatarIcon: safeAvatar,
+          ownerName: (fields.ownerName?.stringValue || '').slice(0, 128),
+          ownerId: (fields.ownerId?.stringValue || '').slice(0, 128),
+          isMainPony: fields.isMainPony?.booleanValue === true,
+        });
       }
-      if (!data.nextPageToken) break;
-      pageToken = data.nextPageToken;
+      if (docCount < batchSize) break;
     }
     cachedRegisteredPonies = list;
     lastFirestoreFetchAt = Date.now();
@@ -385,36 +395,46 @@ async function fetchPoniesFromFirestoreRest(): Promise<RegisteredPonySummary[]> 
 async function fetchConnectionsFromFirestoreRest(): Promise<FirestoreConnectionSummary[]> {
   if (!firebaseConfig.projectId) return cachedFirestoreConnections;
   const dbId = firebaseConfig.firestoreDatabaseId || '(default)';
-  const keyParam = firebaseConfig.apiKey ? `&key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
-  const baseUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(dbId)}/documents/connections?pageSize=500${keyParam}`;
+  const keyParam = firebaseConfig.apiKey ? `?key=${encodeURIComponent(firebaseConfig.apiKey)}` : '';
+  const queryUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(firebaseConfig.projectId)}/databases/${encodeURIComponent(dbId)}/documents:runQuery${keyParam}`;
 
   try {
     const list: FirestoreConnectionSummary[] = [];
-    let pageToken = '';
+    const batchSize = 500;
     for (let page = 0; page < 10; page++) {
-      const url = pageToken ? `${baseUrl}&pageToken=${encodeURIComponent(pageToken)}` : baseUrl;
-      const res = await fetch(url);
+      const res = await fetch(queryUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId: 'connections' }],
+            limit: batchSize,
+            offset: page * batchSize,
+          },
+        }),
+      });
       if (!res.ok) return cachedFirestoreConnections;
-      const data = (await res.json()) as {
-        documents?: Array<{
+      const rows = (await res.json()) as Array<{
+        document?: {
           name?: string;
           fields?: Record<string, { stringValue?: string }>;
-        }>;
-        nextPageToken?: string;
-      };
-      if (Array.isArray(data.documents)) {
-        for (const docItem of data.documents) {
-          const fields = docItem.fields || {};
-          const id = (docItem.name || '').split('/').pop() || fields.id?.stringValue || '';
-          const source = (fields.source?.stringValue || '').trim();
-          const target = (fields.target?.stringValue || '').trim();
-          if (id && source && target) {
-            list.push({ id, source, target });
-          }
+        };
+      }>;
+      if (!Array.isArray(rows)) break;
+      let docCount = 0;
+      for (const row of rows) {
+        const docItem = row?.document;
+        if (!docItem) continue;
+        docCount++;
+        const fields = docItem.fields || {};
+        const id = (docItem.name || '').split('/').pop() || fields.id?.stringValue || '';
+        const source = (fields.source?.stringValue || '').trim();
+        const target = (fields.target?.stringValue || '').trim();
+        if (id && source && target) {
+          list.push({ id, source, target });
         }
       }
-      if (!data.nextPageToken) break;
-      pageToken = data.nextPageToken;
+      if (docCount < batchSize) break;
     }
     cachedFirestoreConnections = list;
     lastFirestoreConnsFetchAt = Date.now();
@@ -438,7 +458,7 @@ function getUserMainPonyIdFromCached(uid: string, preferredPonyId?: string): str
 }
 
 function computeConnectedPonyIdsForOwner(uid: string, sourcePonyId: string): string[] {
-  if (!uid || !sourcePonyId) return [];
+  if (!sourcePonyId) return [];
   const connected = new Set<string>();
   for (const c of cachedFirestoreConnections) {
     if (c.source === sourcePonyId && c.target && c.target !== sourcePonyId) {
@@ -447,15 +467,19 @@ function computeConnectedPonyIdsForOwner(uid: string, sourcePonyId: string): str
       connected.add(c.source);
     }
   }
-  // Apply any optimistic pending add/remove events for this user & pony that haven't settled yet
-  const pending = pendingFriendsByUid.get(uid) || [];
-  for (const ev of pending) {
-    if (ev.sourcePonyId && ev.sourcePonyId !== sourcePonyId) continue;
-    if (!ev.targetPonyId || ev.targetPonyId === sourcePonyId) continue;
-    if (ev.color === '#remove#') {
-      connected.delete(ev.targetPonyId);
-    } else {
-      connected.add(ev.targetPonyId);
+  // Apply recent optimistic pending add/remove events for this user & pony that haven't settled yet
+  if (uid) {
+    const now = Date.now();
+    const pending = pendingFriendsByUid.get(uid) || [];
+    for (const ev of pending) {
+      if (now - ev.timestamp > 120_000) continue;
+      if (ev.sourcePonyId && ev.sourcePonyId !== sourcePonyId) continue;
+      if (!ev.targetPonyId || ev.targetPonyId === sourcePonyId) continue;
+      if (ev.color === '#remove#') {
+        connected.delete(ev.targetPonyId);
+      } else {
+        connected.add(ev.targetPonyId);
+      }
     }
   }
   return Array.from(connected);
@@ -835,16 +859,24 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Public registered ponies directory (+ optional token-scoped connected IDs & theme) for bookmarklet lookup
+  // Public registered ponies directory (+ scoped connected IDs & theme) for bookmarklet/userscript lookup
   const handleRegisteredPonies = async (req: Request, res: Response) => {
-    if (Date.now() - lastFirestoreFetchAt > 8_000 || cachedRegisteredPonies.length === 0) {
+    if (Date.now() - lastFirestoreFetchAt > 2_000 || cachedRegisteredPonies.length === 0) {
       await fetchPoniesFromFirestoreRest();
     }
-    if (Date.now() - lastFirestoreConnsFetchAt > 8_000 || cachedFirestoreConnections.length === 0) {
+    if (Date.now() - lastFirestoreConnsFetchAt > 2_000 || cachedFirestoreConnections.length === 0) {
       await fetchConnectionsFromFirestoreRest();
     }
     const token = extractSyncToken(req);
     const verified = token ? verifySyncToken(token) : null;
+    const reqSourceId =
+      typeof req.query.sourcePonyId === 'string' && VALID_ID_RE.test(req.query.sourcePonyId.trim())
+        ? req.query.sourcePonyId.trim()
+        : '';
+    const reqOwnerId =
+      typeof req.query.ownerId === 'string' && VALID_ID_RE.test(req.query.ownerId.trim())
+        ? req.query.ownerId.trim()
+        : '';
     let effectiveUid = '';
     let effectivePonyId = '';
 
@@ -852,10 +884,6 @@ async function startServer() {
       const acctStatus = await getSyncAccountStatus(verified.uid);
       if (acctStatus === 'active') {
         effectiveUid = verified.uid;
-        const reqSourceId =
-          typeof req.query.sourcePonyId === 'string' && VALID_ID_RE.test(req.query.sourcePonyId.trim())
-            ? req.query.sourcePonyId.trim()
-            : '';
         effectivePonyId = getUserMainPonyIdFromCached(verified.uid, verified.ponyId || reqSourceId);
       }
     } else {
@@ -871,35 +899,46 @@ async function startServer() {
               ? req.query.targetUid
               : callerUid;
           effectiveUid = targetUid;
-          const reqSourceId =
-            typeof req.query.sourcePonyId === 'string' && VALID_ID_RE.test(req.query.sourcePonyId.trim())
-              ? req.query.sourcePonyId.trim()
-              : '';
           effectivePonyId = getUserMainPonyIdFromCached(targetUid, reqSourceId);
         }
       }
     }
 
-    const userTheme = effectiveUid ? (themeByUid.get(effectiveUid) || null) : null;
+    // Public fallback for ponies/connections (both collections are public-read in Firestore)
+    // when syncToken is absent or expired across server restarts
+    let publicPonyId = effectivePonyId;
+    if (!publicPonyId) {
+      if (reqSourceId && cachedRegisteredPonies.some((p) => p.id === reqSourceId)) {
+        publicPonyId = reqSourceId;
+      } else if (reqOwnerId) {
+        publicPonyId = getUserMainPonyIdFromCached(reqOwnerId, reqSourceId);
+      }
+    }
+
+    const themeLookupUid = effectiveUid || reqOwnerId;
+    const userTheme = themeLookupUid ? (themeByUid.get(themeLookupUid) || null) : null;
     const activeTheme = userTheme || (themeByUid.size > 0 ? Array.from(themeByUid.values())[themeByUid.size - 1] : null);
-    const resolvedConnectedIds = effectiveUid
-      ? (effectivePonyId
-          ? computeConnectedPonyIdsForOwner(effectiveUid, effectivePonyId)
-          : [])
-      : undefined;
+    const resolvedConnectedIds = publicPonyId
+      ? computeConnectedPonyIdsForOwner(effectiveUid, publicPonyId)
+      : (effectiveUid ? (connectedPoniesByUid.get(effectiveUid) || []) : undefined);
 
     const publicPonies = cachedRegisteredPonies.map(({ ownerId: _ownerId, isMainPony: _isMain, ...rest }) => rest);
 
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ponies: publicPonies,
       todayStr: getTodayUtcDateStr(),
       ...(activeTheme ? { theme: activeTheme } : {}),
+      ...(publicPonyId || effectiveUid
+        ? {
+            sourcePonyId: publicPonyId || '',
+            connectedPonyIds: resolvedConnectedIds ?? [],
+            theme: activeTheme,
+          }
+        : {}),
       ...(effectiveUid
         ? {
-            sourcePonyId: effectivePonyId,
-            connectedPonyIds: resolvedConnectedIds ?? (connectedPoniesByUid.get(effectiveUid) || []),
-            theme: activeTheme,
-            dailyFreeGifts: getScopedDailyGiftsForPony(effectiveUid, effectivePonyId || `user_${effectiveUid}`),
+            dailyFreeGifts: getScopedDailyGiftsForPony(effectiveUid, publicPonyId || `user_${effectiveUid}`),
           }
         : {}),
     });
@@ -929,9 +968,10 @@ async function startServer() {
       return;
     }
 
-    if (Date.now() - lastFirestoreFetchAt > 10_000 || cachedRegisteredPonies.length === 0) {
-      await fetchPoniesFromFirestoreRest();
-    }
+    // Force fresh read on next /api/registered-ponies request after website edits
+    lastFirestoreFetchAt = 0;
+    lastFirestoreConnsFetchAt = 0;
+    await Promise.all([fetchPoniesFromFirestoreRest(), fetchConnectionsFromFirestoreRest()]);
 
     if (Array.isArray(req.body?.connectedPonyIds)) {
       const connIds = (req.body.connectedPonyIds as unknown[])

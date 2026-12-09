@@ -39,14 +39,14 @@ function buildPonyFriendsConfig({
   isUserscript = false,
 }: BuildBookmarkletOptions) {
   const safeOrigin = (appOrigin || '').replace(/\/+$/, '');
-  const uniqueConnectedIds = Array.from(new Set(connectedPonyIds.filter(Boolean))).slice(0, 400);
+  const uniqueConnectedIds = Array.from(new Set(connectedPonyIds.filter(Boolean))).slice(0, 1200);
   const priorityIds = new Set(uniqueConnectedIds);
   if (sourcePonyId) priorityIds.add(sourcePonyId);
 
   const prioritizedPonies = registeredPonies.filter((p) => p && p.id && p.name && priorityIds.has(p.id));
   const remainingPonies = registeredPonies.filter((p) => p && p.id && p.name && !priorityIds.has(p.id));
   const compactSeed = [...prioritizedPonies, ...remainingPonies]
-    .slice(0, 400)
+    .slice(0, 1200)
     .map((p) => [p.id, p.name]);
 
   return {
@@ -108,6 +108,22 @@ export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): st
   const config = buildPonyFriendsConfig({ ...options, isUserscript: true });
   const configJson = serializeBookmarkletConfig(config);
   const runnerFn = getPonyFriendsRunnerFunction();
+  let appConnectHost = '';
+  try {
+    if (config.appOrigin) {
+      appConnectHost = new URL(config.appOrigin).hostname;
+    }
+  } catch {}
+  const connectHosts = Array.from(
+    new Set(
+      [
+        'firestore.googleapis.com',
+        appConnectHost,
+        'ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app',
+        'ais-pre-lmhozculahikynaealplvb-37470597442.us-east1.run.app',
+      ].filter(Boolean)
+    )
+  );
 
   return [
     '// ==UserScript==',
@@ -119,10 +135,9 @@ export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): st
     '// @match        https://*.pony.town/*',
     '// @grant        GM_registerMenuCommand',
     '// @grant        GM_xmlhttpRequest',
+    '// @grant        GM.xmlHttpRequest',
     '// @grant        unsafeWindow',
-    '// @connect      firestore.googleapis.com',
-    '// @connect      ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app',
-    '// @connect      ais-pre-lmhozculahikynaealplvb-37470597442.us-east1.run.app',
+    ...connectHosts.map((h) => `// @connect      ${h}`),
     '// @connect      *',
     '// @run-at       document-idle',
     '// @noframes',
@@ -136,11 +151,12 @@ export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): st
     '',
     `  var cfg = ${configJson};`,
     '',
-    "  if (typeof GM_xmlhttpRequest === 'function') {",
+    "  var gmXhr = typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : (typeof GM !== 'undefined' && GM && typeof GM.xmlHttpRequest === 'function' ? GM.xmlHttpRequest : null);",
+    '  if (gmXhr) {',
     '    cfg.gmRequest = function (opts) {',
     '      return new Promise(function (resolve, reject) {',
     '        try {',
-    '          GM_xmlhttpRequest({',
+    '          gmXhr({',
     "            method: (opts && opts.method) || 'GET',",
     '            url: opts && opts.url,',
     '            headers: (opts && opts.headers) || {},',
@@ -194,6 +210,7 @@ export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): st
     '              modal.style.display = "flex";',
     '            }',
     '            fb.style.display = "none";',
+    '            try { if (typeof targetWin.__ptRunSync === "function") targetWin.__ptRunSync(!0); } catch (err) {}',
     '          };',
     '          (doc.body || doc.documentElement).appendChild(fb);',
     '        }',
