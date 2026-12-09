@@ -3,6 +3,7 @@ import { PonyNode, CustomStatus, WebConnection } from '../types/pony';
 import { useSettings } from '../context/SettingsContext';
 import { 
   calculateLoveFlowStats, 
+  getPonyTotalOverallLove,
   sortPonies,
   filterPoniesBySearch,
   PONY_SORT_OPTIONS,
@@ -161,7 +162,7 @@ const RankingsModalContent: React.FC<RankingsModalProps> = ({
                               +{stat.dailyReceived.toLocaleString()} <span className="text-[11px] opacity-70" style={{ color: theme.textColor }}>Love/day</span>
                             </span>
                             <span className="text-[11px] opacity-80" style={{ color: theme.textColor }}>
-                              {Math.round(stat.pony.totalOverallLove ?? stat.totalReceived).toLocaleString()} total
+                              {getPonyTotalOverallLove(stat.pony).toLocaleString()} total
                             </span>
                         </div>
                     </div>

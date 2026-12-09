@@ -22,7 +22,8 @@ import {
   hasMagicAndAccountingAccess,
   getUserMainPony,
   getSortedStatuses,
-  reconcilePoniesAccrual
+  reconcilePoniesAccrual,
+  getPonyTotalOverallLove
 } from './utils/calculations';
 import { resizeImageToMax } from './utils/imageUtils';
 import { hasBackendSyncServer } from './utils/apiEnv';
@@ -1393,7 +1394,7 @@ export default function App() {
       JSON.stringify(prevSelf.purchasedBadges || []) !== JSON.stringify(effectiveUpdatedPony.purchasedBadges || []) ||
       JSON.stringify(prevSelf.acceptedBadges || []) !== JSON.stringify(effectiveUpdatedPony.acceptedBadges || []);
 
-    queuePonySync(effectiveUpdatedPony, immediateBadgeOrSpendChange);
+    queuePonySync(effectiveUpdatedPony, Boolean(immediateBadgeOrSpendChange || balanceWasEditedDirectly));
     affectedOthers.forEach((other) => queuePonySync(other));
   }, [user, authIsAdmin, queuePonySync]);
 
@@ -2522,13 +2523,15 @@ export default function App() {
     );
     await batch.commit();
 
-    setPonies((prev) =>
-      prev.map((p) => {
+    setPonies((prev) => {
+      const next = prev.map((p) => {
         if (p.id === updatedSender.id) return updatedSender;
         if (p.id === updatedRecip.id) return updatedRecip;
         return p;
-      })
-    );
+      });
+      latestPoniesRef.current = next;
+      return next;
+    });
   }, [user, persistAccruedBalancesToFirestore]);
 
   useEffect(() => {
@@ -3093,7 +3096,7 @@ export default function App() {
                       {/* Total Overall Love */}
                       <div className="flex justify-between items-center text-[11px] pt-0.5" style={{ color: theme.textColor }}>
                         <span className="opacity-80">Overall Total:</span>
-                        <strong className="font-bold">{Math.round(pony.totalOverallLove || 0).toLocaleString()} Love</strong>
+                        <strong className="font-bold">{getPonyTotalOverallLove(pony).toLocaleString()} Love</strong>
                       </div>
 
                       {/* ADMIN EXCLUSIVE CONTROLS ON CARD */}

@@ -156,6 +156,14 @@ export function calculatePonyDailyRate(
   return Number((baseRate * resMult * statusMult).toFixed(1));
 }
 
+/**
+ * Returns the canonical Total Overall Love received by a pony, matching the Pony Profile calculation.
+ */
+export function getPonyTotalOverallLove(pony: PonyNode): number {
+  const rawOverallLove = pony.totalOverallLove ?? 0;
+  return Math.round(rawOverallLove + (pony.treatsReceived || 0));
+}
+
 export function calculatePonyAccumulatedLove(
   pony: PonyNode,
   targetDate: string = new Date().toISOString().split('T')[0],
@@ -324,7 +332,7 @@ export const calculateLoveFlowStats = memoizeByRef(function calculateLoveFlowSta
       dailyProduced: prod.daily,
       totalProduced: prod.total,
       dailyReceived: incoming ? Math.round(incoming.rawDailyReceived * prod.mult) : 0,
-      totalReceived: incoming ? Math.round(incoming.rawTotalReceived * prod.mult) : 0,
+      totalReceived: getPonyTotalOverallLove(pony),
       allocatedDaily,
       unallocatedDaily,
       donors: incoming ? incoming.donors : [],
@@ -405,7 +413,10 @@ export const calculateScopedMetrics = memoizeByRef(function calculateScopedMetri
     for (let i = 0; i < ponies.length; i++) {
       const p = ponies[i];
       inflowDaily += calculatePonyDailyRate(p, statuses);
-      const overall = p.totalOverallLove || calculatePonyAccumulatedLove(p, targetDate, statuses, liveTick);
+      const overall =
+        p.totalOverallLove !== undefined && p.totalOverallLove !== null
+          ? getPonyTotalOverallLove(p)
+          : Math.round(calculatePonyAccumulatedLove(p, targetDate, statuses, liveTick) + (p.treatsReceived || 0));
       totalOverall += overall;
       totalSpendable += (p.currentLoveTotal !== undefined ? p.currentLoveTotal : (overall - (p.totalLoveSpent || 0)));
     }
@@ -446,7 +457,10 @@ export const calculateScopedMetrics = memoizeByRef(function calculateScopedMetri
     for (let i = 0; i < ponies.length; i++) {
       const p = ponies[i];
       const daily = calculatePonyDailyRate(p, statuses);
-      const overall = p.totalOverallLove || calculatePonyAccumulatedLove(p, targetDate, statuses, liveTick);
+      const overall =
+        p.totalOverallLove !== undefined && p.totalOverallLove !== null
+          ? getPonyTotalOverallLove(p)
+          : Math.round(calculatePonyAccumulatedLove(p, targetDate, statuses, liveTick) + (p.treatsReceived || 0));
       const splits = getNormalizedPonySplitsWithConnectedSet(p, daily, adjMap.get(p.id) || new Set<string>());
       let allocatedDaily = 0;
       for (let j = 0; j < splits.length; j++) allocatedDaily += splits[j].amount;
@@ -511,7 +525,7 @@ export const calculateScopedMetrics = memoizeByRef(function calculateScopedMetri
 
   const recipientMultiplier = getPonyStatusMultiplier(targetPony, statuses);
   const netInflowDaily = Math.round(inflowDaily * recipientMultiplier);
-  const netTotalOverall = Math.round(targetPony.totalOverallLove || 0);
+  const netTotalOverall = getPonyTotalOverallLove(targetPony);
   const netTotalSpendable = Math.round(
     targetPony.currentLoveTotal !== undefined
       ? targetPony.currentLoveTotal
@@ -785,7 +799,7 @@ export const sortPonies = memoizeByRef(function sortPoniesImpl(
     const stat = flowStats[i];
     metricsMap.set(stat.pony.id, {
       dailyReceived: stat.dailyReceived,
-      totalReceived: Math.round(stat.pony.totalOverallLove || 0),
+      totalReceived: getPonyTotalOverallLove(stat.pony),
       totalLoved: stat.totalProduced,
       dailyProduced: stat.dailyProduced,
       lovedBy: stat.donors.length,

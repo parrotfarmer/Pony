@@ -3,7 +3,8 @@ import { PonyNode, WebConnection, ConnectionType, CustomStatus } from '../types/
 import { 
   calculateLoveFlowStats,
   getUserMainPony,
-  getSortedStatuses
+  getSortedStatuses,
+  getPonyTotalOverallLove
 } from '../utils/calculations';
 import { 
   X, 
@@ -293,7 +294,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
   // 4 Main Requested Love Ledger Values
   const rawOverallLove = pony.totalOverallLove ?? 0;
-  const totalOverallLove = Math.round(rawOverallLove + (pony.treatsReceived || 0));
+  const totalOverallLove = getPonyTotalOverallLove(pony);
   const totalLoveSpent = Math.round(pony.totalLoveSpent || 0);
   const totalLoveGiven = Math.round(pony.totalLoveGiven || 0);
   const exactCurrentLove =

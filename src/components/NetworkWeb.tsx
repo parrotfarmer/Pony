@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { PonyNode, WebConnection, ConnectionType, CustomStatus } from '../types/pony';
-import { getNormalizedPonySplits, calculateLoveFlowStats, getUserMainPony, sortPonies } from '../utils/calculations';
+import { getNormalizedPonySplits, calculateLoveFlowStats, getPonyTotalOverallLove, getUserMainPony, sortPonies } from '../utils/calculations';
 import { 
   Sparkles, 
   Plus, 
@@ -269,6 +269,12 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
   // Node Dragging & Local View Layout Overrides (purely local client-side unless saved to Firebase by owner/admin)
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const draggingNodeIdRef = useRef<string | null>(null);
+  draggingNodeIdRef.current = draggingNodeId;
+  const isPanningRef = useRef(false);
+  isPanningRef.current = isPanning;
+  const panStartRef = useRef({ x: 0, y: 0 });
+  panStartRef.current = panStart;
   const [localDragPositions, setLocalDragPositions] = useState<Record<string, { x: number; y: number }>>({});
   const [localViewPositions, setLocalViewPositions] = useState<Record<string, { x: number; y: number }>>(() => {
     try {
@@ -518,7 +524,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
   // Handle Scroll Locking when hovering map
   useEffect(() => {
-    if (isHoveringMap) {
+    if (isHoveringMap || draggingNodeId || isPanning) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
@@ -527,7 +533,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     return () => {
       document.body.style.overflow = '';
     };
-  }, [isHoveringMap]);
+  }, [isHoveringMap, draggingNodeId, isPanning]);
 
   const toggleFullScreen = () => {
     if (!containerRef.current) return;
@@ -540,30 +546,30 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     }
   };
 
-  // Window-level mouse movement and mouse up for responsive local dragging & panning
+  // Window-level pointer, touch, and mouse movement and release for responsive dragging & panning on desktop and mobile
   useEffect(() => {
     if (!draggingNodeId && !isPanning) return;
 
-    const handleWindowMouseMove = (e: MouseEvent) => {
+    const handleWindowMove = (clientX: number, clientY: number) => {
       const currentScale = transformRef.current.scale || 1;
       if (isPanning) {
         hasPannedRef.current = true;
         cancelTransformAnimation();
         const nextTransform = {
-          x: e.clientX - panStart.x,
-          y: e.clientY - panStart.y,
+          x: clientX - panStart.x,
+          y: clientY - panStart.y,
           scale: currentScale,
         };
         targetTransformRef.current = nextTransform;
         applyWorldTransform(nextTransform);
       } else if (draggingNodeId) {
-        const dist = Math.hypot(e.clientX - dragStartMouseRef.current.x, e.clientY - dragStartMouseRef.current.y);
+        const dist = Math.hypot(clientX - dragStartMouseRef.current.x, clientY - dragStartMouseRef.current.y);
         if (dist > 3) {
           hasDraggedRef.current = true;
         }
 
-        const deltaX = (e.clientX - dragStartMouseRef.current.x) / currentScale;
-        const deltaY = (e.clientY - dragStartMouseRef.current.y) / currentScale;
+        const deltaX = (clientX - dragStartMouseRef.current.x) / currentScale;
+        const deltaY = (clientY - dragStartMouseRef.current.y) / currentScale;
 
         const isGroupDrag = selectedPonyIds.size > 1 && selectedPonyIds.has(draggingNodeId);
         const nextOverrides: Record<string, { x: number; y: number }> = {};
@@ -593,9 +599,10 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       }
     };
 
-    const handleWindowMouseUp = () => {
+    const handleWindowEnd = () => {
       if (isPanning) {
         setIsPanning(false);
+        isPanningRef.current = false;
         if (!hasPannedRef.current && !isConnectMode) {
           setSelectedPonyIds(new Set());
           onSelectPony(null);
@@ -623,21 +630,77 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           localStorage.setItem('pony_network_custom_layout_positions', JSON.stringify(posMap));
         } catch (e) {}
 
+        if (isAdmin && hasDraggedRef.current && Object.keys(localOnly).length > 0) {
+          const updated = poniesRef.current.map((p) => {
+            const ov = overrides[p.id];
+            return ov ? { ...p, x: ov.x, y: ov.y } : p;
+          });
+          if (onUpdatePonies) {
+            onUpdatePonies(updated);
+          }
+        } else if (!isAdmin && hasDraggedRef.current) {
+          const draggedPony = poniesRef.current.find((p) => p.id === draggingNodeId);
+          if (draggedPony && currentUserId && draggedPony.ownerId === currentUserId) {
+            const ov = overrides[draggedPony.id];
+            if (ov) {
+              onUpdatePony({ ...draggedPony, x: ov.x, y: ov.y });
+            }
+          }
+        }
+
         localDragPositionsRef.current = {};
         setLocalDragPositions({});
+        draggingNodeIdRef.current = null;
         setDraggingNodeId(null);
       }
     };
 
-    window.addEventListener('mousemove', handleWindowMouseMove);
-    window.addEventListener('mouseup', handleWindowMouseUp);
+    const onPointerMove = (e: PointerEvent) => {
+      handleWindowMove(e.clientX, e.clientY);
+    };
+    const onPointerUp = () => {
+      handleWindowEnd();
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches && e.touches.length === 1) {
+        if (e.cancelable) e.preventDefault();
+        handleWindowMove(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    };
+    const onTouchEnd = () => {
+      handleWindowEnd();
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      handleWindowMove(e.clientX, e.clientY);
+    };
+    const onMouseUp = () => {
+      handleWindowEnd();
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    window.addEventListener('touchend', onTouchEnd);
+    window.addEventListener('touchcancel', onTouchEnd);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+
     return () => {
-      window.removeEventListener('mousemove', handleWindowMouseMove);
-      window.removeEventListener('mouseup', handleWindowMouseUp);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
     };
   }, [draggingNodeId, isPanning, panStart, selectedPonyIds, isConnectMode, isAdmin, currentUserId, isOwner, onSelectPony, onUpdatePony, onUpdatePonies, applyWorldTransform, cancelTransformAnimation]);
 
-  // Zoom handlers with non-passive wheel listener
+  // Zoom handlers with non-passive wheel listener & mobile pinch-to-zoom
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -661,9 +724,70 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       applyWorldTransform(nextTransform);
     };
 
+    let pinchStartDist: number | null = null;
+    let pinchStartScale = 1;
+    let pinchStartCenter = { x: 0, y: 0 };
+    let pinchStartTransform = { x: 0, y: 0, scale: 1 };
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        if (e.cancelable) e.preventDefault();
+        cancelTransformAnimation();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        pinchStartDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        pinchStartScale = transformRef.current.scale || 1;
+        const rect = el.getBoundingClientRect();
+        pinchStartCenter = {
+          x: (t1.clientX + t2.clientX) / 2 - rect.left,
+          y: (t1.clientY + t2.clientY) / 2 - rect.top,
+        };
+        pinchStartTransform = { ...transformRef.current };
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartDist !== null) {
+        if (e.cancelable) e.preventDefault();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        const newDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        const ratio = newDist / (pinchStartDist || 1);
+        const newScale = Math.min(2.5, Math.max(0.35, pinchStartScale * ratio));
+
+        const rect = el.getBoundingClientRect();
+        const currentCenterX = (t1.clientX + t2.clientX) / 2 - rect.left;
+        const currentCenterY = (t1.clientY + t2.clientY) / 2 - rect.top;
+
+        const prev = pinchStartTransform;
+        const nextTransform = {
+          scale: newScale,
+          x: currentCenterX - (pinchStartCenter.x - prev.x) * (newScale / prev.scale),
+          y: currentCenterY - (pinchStartCenter.y - prev.y) * (newScale / prev.scale),
+        };
+        targetTransformRef.current = nextTransform;
+        applyWorldTransform(nextTransform);
+      }
+    };
+
+    const handleTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchStartDist = null;
+      }
+    };
+
     el.addEventListener('wheel', handleWheel, { passive: false });
+    el.addEventListener('touchstart', handleTouchStart, { passive: false });
+    el.addEventListener('touchmove', handleTouchMove, { passive: false });
+    el.addEventListener('touchend', handleTouchEnd);
+    el.addEventListener('touchcancel', handleTouchEnd);
+
     return () => {
       el.removeEventListener('wheel', handleWheel);
+      el.removeEventListener('touchstart', handleTouchStart);
+      el.removeEventListener('touchmove', handleTouchMove);
+      el.removeEventListener('touchend', handleTouchEnd);
+      el.removeEventListener('touchcancel', handleTouchEnd);
     };
   }, [applyWorldTransform, cancelTransformAnimation]);
 
@@ -689,22 +813,37 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   const hasPannedRef = useRef(false);
 
   // Background Pan Start - ONLY triggered when clicking on empty canvas background!
-  const handleCanvasBackgroundMouseDown = (e: React.MouseEvent) => {
-    if (e.button === 2) return; // Right-click handled by context menu
-
+  const startBackgroundPan = (clientX: number, clientY: number) => {
     setIsPanning(true);
+    isPanningRef.current = true;
     hasPannedRef.current = false;
-    setPanStart({ x: e.clientX - transformRef.current.x, y: e.clientY - transformRef.current.y });
+    const start = { x: clientX - transformRef.current.x, y: clientY - transformRef.current.y };
+    panStartRef.current = start;
+    setPanStart(start);
     setSelectedConnectionId(null);
   };
 
-  // Node Mouse Down - Starts node dragging & selection, NEVER pans!
-  const handleNodeMouseDown = (e: React.MouseEvent, pony: PonyNode) => {
-    if (e.button === 2) return; // Right-click handled by context menu
-    e.stopPropagation(); // CRITICAL: Stop event from bubbling to background pan handler!
-    e.preventDefault();
+  const handleCanvasBackgroundPointerDown = (e: React.PointerEvent) => {
+    if (e.button === 2) return;
+    startBackgroundPan(e.clientX, e.clientY);
+  };
 
-    setIsPanning(false); // Guarantee that panning is FALSE
+  const handleCanvasBackgroundTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 1) {
+      const touch = e.touches[0];
+      startBackgroundPan(touch.clientX, touch.clientY);
+    }
+  };
+
+  const handleCanvasBackgroundMouseDown = (e: React.MouseEvent) => {
+    if (e.button === 2) return;
+    startBackgroundPan(e.clientX, e.clientY);
+  };
+
+  // Node Drag Start - Starts node dragging & selection on mobile and desktop, NEVER pans!
+  const startNodeDrag = (clientX: number, clientY: number, pony: PonyNode) => {
+    setIsPanning(false);
+    isPanningRef.current = false;
 
     // Check if in Connect Mode
     if (isConnectMode) {
@@ -719,15 +858,16 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
 
     // Allow local dragging when layout is not locked (only owners/admins persist to Firebase)
     if (!isLayoutLocked) {
+      draggingNodeIdRef.current = pony.id;
       setDraggingNodeId(pony.id);
     }
-    dragStartMouseRef.current = { x: e.clientX, y: e.clientY };
+    dragStartMouseRef.current = { x: clientX, y: clientY };
     hasDraggedRef.current = false;
 
     // Snapshot current visible positions of all ponies
     const posMap = new Map<string, { x: number; y: number }>();
-    ponies.forEach(p => {
-      const coords = localViewPositions[p.id] || { x: p.x, y: p.y };
+    poniesRef.current.forEach((p) => {
+      const coords = localDragPositionsRef.current[p.id] || localViewPositionsRef.current[p.id] || { x: p.x, y: p.y };
       posMap.set(p.id, coords);
     });
     initialPositionsRef.current = posMap;
@@ -735,6 +875,27 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     // Single Selection: Always select the clicked node
     setSelectedPonyIds(new Set([pony.id]));
     onSelectPony(pony.id);
+  };
+
+  const handleNodePointerDown = (e: React.PointerEvent, pony: PonyNode) => {
+    if (e.button === 2) return; // Right-click handled by context menu
+    e.stopPropagation();
+    startNodeDrag(e.clientX, e.clientY, pony);
+  };
+
+  const handleNodeTouchStart = (e: React.TouchEvent, pony: PonyNode) => {
+    if (e.touches.length === 1) {
+      e.stopPropagation();
+      const touch = e.touches[0];
+      startNodeDrag(touch.clientX, touch.clientY, pony);
+    }
+  };
+
+  const handleNodeMouseDown = (e: React.MouseEvent, pony: PonyNode) => {
+    if (e.button === 2) return; // Right-click handled by context menu
+    e.stopPropagation(); // CRITICAL: Stop event from bubbling to background pan handler!
+    e.preventDefault();
+    startNodeDrag(e.clientX, e.clientY, pony);
   };
 
   // Node Click (Mouse Up without drag)
@@ -753,6 +914,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   const handleNodeContextMenu = (e: React.MouseEvent, pony: PonyNode) => {
     e.preventDefault();
     e.stopPropagation();
+
+    if (hasDraggedRef.current || draggingNodeId) return;
 
     if (containerRef.current) {
       const rect = containerRef.current.getBoundingClientRect();
@@ -888,7 +1051,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     const map = new Map<string, { totalReceived: number; dailyReceived: number }>();
     flowStats.forEach(stat => {
       map.set(stat.pony.id, {
-        totalReceived: stat.totalReceived,
+        totalReceived: getPonyTotalOverallLove(stat.pony),
         dailyReceived: stat.dailyReceived,
       });
     });
@@ -899,7 +1062,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   const maxReceivedLove = useMemo(() => {
     let max = 0;
     flowStats.forEach(s => {
-      if (s.totalReceived > max) max = s.totalReceived;
+      const val = getPonyTotalOverallLove(s.pony);
+      if (val > max) max = val;
     });
     return max;
   }, [flowStats]);
@@ -1142,10 +1306,11 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       ref={containerRef}
       onMouseEnter={() => setIsHoveringMap(true)}
       onMouseLeave={() => setIsHoveringMap(false)}
-      className={`relative w-full flex-1 min-h-0 sm:flex-none sm:h-[600px] lg:h-[650px] rounded-none sm:rounded-2xl border-x-0 border-b-0 sm:border overflow-hidden shadow-2xl select-none ${
+      className={`relative w-full flex-1 min-h-0 sm:flex-none sm:h-[600px] lg:h-[650px] rounded-none sm:rounded-2xl border-x-0 border-b-0 sm:border overflow-hidden shadow-2xl select-none touch-none ${
         isConnectMode ? 'cursor-crosshair' : ''
       } ${isFullScreen ? '!rounded-none !border-0 !h-screen !w-screen' : ''}`}
       style={{
+        touchAction: 'none',
         backgroundColor: theme.bgColor,
         borderColor: effectiveMapBorderColor,
         backgroundImage: `
@@ -1451,6 +1616,9 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           height="100%"
           fill="transparent"
           className={isPanning ? 'cursor-grabbing' : 'cursor-grab'}
+          style={{ touchAction: 'none' }}
+          onPointerDown={handleCanvasBackgroundPointerDown}
+          onTouchStart={handleCanvasBackgroundTouchStart}
           onMouseDown={handleCanvasBackgroundMouseDown}
         />
 
@@ -1556,6 +1724,13 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
               <g 
                 key={conn.id} 
                 className="cursor-pointer group"
+                style={{ touchAction: 'none' }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  setSelectedConnectionId(conn.id);
+                  onSelectPony(null);
+                  setSelectedPonyIds(new Set());
+                }}
                 onMouseDown={(e) => {
                   e.stopPropagation();
                   setSelectedConnectionId(conn.id);
@@ -1660,6 +1835,9 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                 transform={`translate(${nodeCoords.x}, ${nodeCoords.y})`}
                 className="cursor-pointer group"
                 opacity={nodeOpacity}
+                style={{ touchAction: 'none' }}
+                onPointerDown={(e) => handleNodePointerDown(e, pony)}
+                onTouchStart={(e) => handleNodeTouchStart(e, pony)}
                 onMouseDown={(e) => handleNodeMouseDown(e, pony)}
                 onClick={(e) => handleNodeClick(e, pony)}
                 onDoubleClick={(e) => {
@@ -1761,6 +1939,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                   transform={`translate(0, ${radius + 18})`}
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (hasDraggedRef.current) return;
                     onSelectPony(pony.id);
                     setSelectedPonyIds(new Set([pony.id]));
                     onOpenFullDetailModal(pony.id);
@@ -1812,7 +1991,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                     fontWeight="800"
                     className="select-none pointer-events-none font-sans tracking-wide"
                   >
-                    {(pony.totalOverallLove ? Math.round(pony.totalOverallLove) : totalReceived).toLocaleString()}
+                    {getPonyTotalOverallLove(pony).toLocaleString()}
                   </text>
                 </g>
               </g>
@@ -1888,7 +2067,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
             <div className="flex justify-between items-center text-[11px]">
               <span className="opacity-70">Total Overall Love:</span>
               <strong className="font-bold">
-                {Math.round(singleSelectedPony.totalOverallLove || (receivedLoveMap.get(singleSelectedPony.id)?.totalReceived || 0)).toLocaleString()} Love
+                {getPonyTotalOverallLove(singleSelectedPony).toLocaleString()} Love
               </strong>
             </div>
 
