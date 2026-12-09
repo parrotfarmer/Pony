@@ -180,13 +180,16 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     }
   };
 
-  const handleSaveUserscript = () => {
+  const handleSaveUserscript = async () => {
     try {
-      const blob = new Blob([userscriptCode], { type: 'text/javascript;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+      const JSZip = (await import('jszip')).default;
+      const zip = new JSZip();
+      zip.file('pony-friends.user.js', userscriptCode);
+      const content = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(content);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'pony-friends.user.js';
+      link.download = 'pony-friends-userscript.zip';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
