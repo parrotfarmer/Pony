@@ -5,7 +5,7 @@ import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { ImageCropperModal } from './ImageCropperModal';
 import { resizeImageToMax } from '../utils/imageUtils';
-import { getSortedStatuses } from '../utils/calculations';
+import { getSortedStatuses, findNextOpenGridSlot } from '../utils/calculations';
 
 interface AddPonyModalProps {
   isOpen: boolean;
@@ -57,8 +57,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
     if (!name.trim()) return;
 
     const id = `pony-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const x = initialPos?.x ?? Math.round(450 + (Math.random() - 0.5) * 250);
-    const y = initialPos?.y ?? Math.round(300 + (Math.random() - 0.5) * 180);
+    const fallbackSlot = initialPos ? null : findNextOpenGridSlot(_existingPonies);
+    const x = initialPos?.x ?? fallbackSlot!.x;
+    const y = initialPos?.y ?? fallbackSlot!.y;
 
     const nowIso = new Date().toISOString();
     const todayDate = nowIso.split('T')[0];

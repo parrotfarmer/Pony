@@ -43,19 +43,17 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   }, [currentUserPony, userOwnedPonies]);
 
   const connectedPonyIds = useMemo(() => {
-    const userOwnedIds = new Set(userOwnedPonies.map((p) => p.id));
-    if (currentUserPony) userOwnedIds.add(currentUserPony.id);
-    if (userOwnedIds.size === 0) return [];
+    if (!effectiveSourcePonyId) return [];
     const ids: string[] = [];
     for (const c of connections) {
-      if (userOwnedIds.has(c.source) && !userOwnedIds.has(c.target)) {
+      if (c.source === effectiveSourcePonyId && c.target !== effectiveSourcePonyId) {
         ids.push(c.target);
-      } else if (userOwnedIds.has(c.target) && !userOwnedIds.has(c.source)) {
+      } else if (c.target === effectiveSourcePonyId && c.source !== effectiveSourcePonyId) {
         ids.push(c.source);
       }
     }
     return Array.from(new Set(ids));
-  }, [connections, currentUserPony, userOwnedPonies]);
+  }, [connections, effectiveSourcePonyId]);
 
   useEffect(() => {
     if (!isOpen || !user || !hasBackendSyncServer()) {
@@ -92,7 +90,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, user, currentUserPony?.id]);
+  }, [isOpen, user, effectiveSourcePonyId]);
 
   const effectiveBorderColor = theme.transparentAllBorders || theme.bookmarkletTransparentBorders ? 'transparent' : theme.borderColor;
   const effectiveBorderHoverColor = theme.transparentAllBorders || theme.bookmarkletTransparentBorders ? 'transparent' : theme.borderHoverColor;
@@ -100,6 +98,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   const bookmarkletOptions = useMemo(() => ({
     appOrigin,
     syncToken,
+    ownerId: user?.uid || '',
     sourcePonyId: effectiveSourcePonyId,
     registeredPonies: ponies.map((p) => ({ id: p.id, name: p.name })),
     connectedPonyIds,
@@ -116,6 +115,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
   }), [
     appOrigin,
     syncToken,
+    user?.uid,
     effectiveSourcePonyId,
     ponies,
     connectedPonyIds,

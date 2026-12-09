@@ -1075,5 +1075,249 @@ export function reconcilePoniesAccrual(
   };
 }
 
+export type NetworkLayoutType = 'hierarchy' | 'circular' | 'web' | 'grid' | 'firstLayer' | 'custom';
+
+export function findNextOpenGridSlot(
+  existingCoords: Array<{ x: number; y: number }>,
+  centerX: number = 450,
+  centerY: number = 300
+): { x: number; y: number } {
+  const colSpacing = 160;
+  const rowSpacing = 140;
+  const minDistSq = 110 * 110;
+  const totalSlots = Math.max(1, existingCoords.length + 1);
+  const cols = Math.max(1, Math.ceil(Math.sqrt(totalSlots)));
+  const rows = Math.max(1, Math.ceil(totalSlots / cols));
+
+  for (let pass = 0; pass <= 3; pass++) {
+    const cCount = cols + pass;
+    const rCount = rows + pass;
+    const startX = centerX - ((cCount - 1) * colSpacing) / 2;
+    const startY = centerY - ((rCount - 1) * rowSpacing) / 2;
+    for (let row = 0; row < rCount; row++) {
+      for (let col = 0; col < cCount; col++) {
+        const cx = Math.round(startX + col * colSpacing);
+        const cy = Math.round(startY + row * rowSpacing);
+        const occupied = existingCoords.some((pos) => {
+          const dx = pos.x - cx;
+          const dy = pos.y - cy;
+          return dx * dx + dy * dy < minDistSq;
+        });
+        if (!occupied) {
+          return { x: cx, y: cy };
+        }
+      }
+    }
+  }
+  return { x: centerX, y: centerY };
+}
+
+export function computeNetworkLayoutPositions(params: {
+  ponies: PonyNode[];
+  connections: WebConnection[];
+  layoutType: NetworkLayoutType;
+  currentUserId?: string;
+  savedCustomPositions?: Record<string, { x: number; y: number }>;
+  preservePositionIds?: Set<string>;
+}): Record<string, { x: number; y: number }> {
+  const {
+    ponies,
+    connections,
+    layoutType,
+    currentUserId,
+    savedCustomPositions = {},
+    preservePositionIds,
+  } = params;
+
+  const posMap: Record<string, { x: number; y: number }> = {};
+  if (ponies.length === 0) return posMap;
+
+  const centerX = 450;
+  const centerY = 300;
+
+  if (layoutType === 'custom') {
+    const occupiedCoords: Array<{ x: number; y: number }> = [];
+    const pendingAssignment: PonyNode[] = [];
+
+    for (let i = 0; i < ponies.length; i++) {
+      const p = ponies[i];
+      const savedPos = savedCustomPositions[p.id];
+      if (savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number') {
+        posMap[p.id] = { x: savedPos.x, y: savedPos.y };
+        occupiedCoords.push(posMap[p.id]);
+      } else if (preservePositionIds?.has(p.id) || (typeof p.x === 'number' && typeof p.y === 'number' && !isNaN(p.x) && !isNaN(p.y))) {
+        const pt = { x: p.x, y: p.y };
+        posMap[p.id] = pt;
+        occupiedCoords.push(pt);
+      } else {
+        pendingAssignment.push(p);
+      }
+    }
+
+    for (let i = 0; i < pendingAssignment.length; i++) {
+      const p = pendingAssignment[i];
+      const slot = findNextOpenGridSlot(occupiedCoords, centerX, centerY);
+      posMap[p.id] = slot;
+      occupiedCoords.push(slot);
+    }
+
+    return posMap;
+  }
+
+  const sorted = [...ponies].sort((a, b) => {
+    const recA = getPonyTotalOverallLove(a);
+    const recB = getPonyTotalOverallLove(b);
+    if (recB !== recA) return recB - recA;
+    if ((b.loveRatePerDay || 0) !== (a.loveRatePerDay || 0)) {
+      return (b.loveRatePerDay || 0) - (a.loveRatePerDay || 0);
+    }
+    return a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  });
+
+  if (sorted.length === 1) {
+    posMap[sorted[0].id] = { x: centerX, y: centerY };
+    return posMap;
+  }
+
+  if (layoutType === 'firstLayer') {
+    const focalId = getUserMainPony(ponies, currentUserId)?.id || sorted[0]?.id;
+    const focalPony = sorted.find((p) => p.id === focalId) || sorted[0];
+    const neighbors = sorted.filter((p) => {
+      if (p.id === focalPony.id) return false;
+      return connections.some(
+        (c) => (c.source === focalPony.id && c.target === p.id) || (c.target === focalPony.id && c.source === p.id)
+      );
+    });
+    const nonNeighbors = sorted.filter((p) => p.id !== focalPony.id && !neighbors.some((n) => n.id === p.id));
+
+    posMap[focalPony.id] = { x: centerX, y: centerY };
+    const radius = Math.min(260, Math.max(160, neighbors.length * 35));
+    neighbors.forEach((p, idx) => {
+      const angle = (idx / Math.max(1, neighbors.length)) * 2 * Math.PI - Math.PI / 2;
+      posMap[p.id] = {
+        x: Math.round(centerX + Math.cos(angle) * radius),
+        y: Math.round(centerY + Math.sin(angle) * radius),
+      };
+    });
+
+    const outerRadius = radius + 150;
+    nonNeighbors.forEach((p, idx) => {
+      const angle = (idx / Math.max(1, nonNeighbors.length)) * 2 * Math.PI - Math.PI / 4;
+      posMap[p.id] = {
+        x: Math.round(centerX + Math.cos(angle) * outerRadius),
+        y: Math.round(centerY + Math.sin(angle) * outerRadius),
+      };
+    });
+    return posMap;
+  }
+
+  if (layoutType === 'circular') {
+    const radius = sorted.length <= 6 ? 180 : sorted.length <= 12 ? 230 : 280;
+    sorted.forEach((p, idx) => {
+      const angle = (idx / sorted.length) * 2 * Math.PI - Math.PI / 2;
+      posMap[p.id] = {
+        x: Math.round(centerX + Math.cos(angle) * radius),
+        y: Math.round(centerY + Math.sin(angle) * radius),
+      };
+    });
+    return posMap;
+  }
+
+  if (layoutType === 'web') {
+    const hub = sorted[0];
+    const rest = sorted.slice(1);
+    const innerCount = Math.min(6, rest.length);
+    const outerCount = rest.length - innerCount;
+
+    posMap[hub.id] = { x: centerX, y: centerY };
+    rest.slice(0, innerCount).forEach((p, idx) => {
+      const angle = (idx / innerCount) * 2 * Math.PI - Math.PI / 2;
+      posMap[p.id] = {
+        x: Math.round(centerX + Math.cos(angle) * 160),
+        y: Math.round(centerY + Math.sin(angle) * 160),
+      };
+    });
+    rest.slice(innerCount).forEach((p, idx) => {
+      const angle = (idx / Math.max(1, outerCount)) * 2 * Math.PI - Math.PI / 4;
+      posMap[p.id] = {
+        x: Math.round(centerX + Math.cos(angle) * 290),
+        y: Math.round(centerY + Math.sin(angle) * 290),
+      };
+    });
+    return posMap;
+  }
+
+  if (layoutType === 'grid') {
+    const cols = Math.ceil(Math.sqrt(sorted.length));
+    const colSpacing = 160;
+    const rowSpacing = 140;
+    const startX = centerX - ((cols - 1) * colSpacing) / 2;
+    const rows = Math.ceil(sorted.length / cols);
+    const startY = centerY - ((rows - 1) * rowSpacing) / 2;
+
+    sorted.forEach((p, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      posMap[p.id] = {
+        x: Math.round(startX + col * colSpacing),
+        y: Math.round(startY + row * rowSpacing),
+      };
+    });
+    return posMap;
+  }
+
+  // 'hierarchy': Pyramid or Tiered Orbits
+  if (sorted.length <= 4) {
+    sorted.forEach((p, idx) => {
+      if (idx === 0) {
+        posMap[p.id] = { x: centerX, y: centerY - 140 };
+        return;
+      }
+      const subCount = sorted.length - 1;
+      const spacing = 220;
+      const startX = centerX - ((subCount - 1) * spacing) / 2;
+      posMap[p.id] = {
+        x: Math.round(startX + (idx - 1) * spacing),
+        y: centerY + 100,
+      };
+    });
+  } else {
+    const coreCount = Math.min(2, Math.ceil(sorted.length * 0.25));
+    const midCount = Math.min(6, Math.ceil(sorted.length * 0.5));
+
+    sorted.forEach((p, idx) => {
+      if (idx < coreCount) {
+        if (coreCount === 1) {
+          posMap[p.id] = { x: centerX, y: centerY };
+        } else {
+          const angle = (idx / coreCount) * 2 * Math.PI - Math.PI / 2;
+          posMap[p.id] = {
+            x: Math.round(centerX + Math.cos(angle) * 75),
+            y: Math.round(centerY + Math.sin(angle) * 75),
+          };
+        }
+      } else if (idx < coreCount + midCount) {
+        const midIdx = idx - coreCount;
+        const angle = (midIdx / midCount) * 2 * Math.PI - Math.PI / 2;
+        posMap[p.id] = {
+          x: Math.round(centerX + Math.cos(angle) * 210),
+          y: Math.round(centerY + Math.sin(angle) * 210),
+        };
+      } else {
+        const outerIdx = idx - (coreCount + midCount);
+        const outerCount = sorted.length - (coreCount + midCount);
+        const angle = (outerIdx / outerCount) * 2 * Math.PI - Math.PI / 4;
+        posMap[p.id] = {
+          x: Math.round(centerX + Math.cos(angle) * 330),
+          y: Math.round(centerY + Math.sin(angle) * 330),
+        };
+      }
+    });
+  }
+
+  return posMap;
+}
+
+
 
 

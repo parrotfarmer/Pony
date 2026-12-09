@@ -20,6 +20,7 @@ export interface BookmarkletTheme {
 export interface BuildBookmarkletOptions {
   appOrigin: string;
   syncToken: string;
+  ownerId?: string;
   sourcePonyId: string;
   registeredPonies: BookmarkletRegisteredPony[];
   connectedPonyIds: string[];
@@ -30,6 +31,7 @@ export interface BuildBookmarkletOptions {
 function buildPonyFriendsConfig({
   appOrigin,
   syncToken,
+  ownerId = '',
   sourcePonyId,
   registeredPonies,
   connectedPonyIds,
@@ -37,12 +39,15 @@ function buildPonyFriendsConfig({
   isUserscript = false,
 }: BuildBookmarkletOptions) {
   const safeOrigin = (appOrigin || '').replace(/\/+$/, '');
-  const compactSeed = registeredPonies
-    .filter((p) => p && p.id && p.name)
+  const uniqueConnectedIds = Array.from(new Set(connectedPonyIds.filter(Boolean))).slice(0, 400);
+  const priorityIds = new Set(uniqueConnectedIds);
+  if (sourcePonyId) priorityIds.add(sourcePonyId);
+
+  const prioritizedPonies = registeredPonies.filter((p) => p && p.id && p.name && priorityIds.has(p.id));
+  const remainingPonies = registeredPonies.filter((p) => p && p.id && p.name && !priorityIds.has(p.id));
+  const compactSeed = [...prioritizedPonies, ...remainingPonies]
     .slice(0, 400)
     .map((p) => [p.id, p.name]);
-
-  const uniqueConnectedIds = Array.from(new Set(connectedPonyIds.filter(Boolean))).slice(0, 400);
 
   return {
     isUserscript: Boolean(isUserscript),
@@ -55,6 +60,7 @@ function buildPonyFriendsConfig({
     firestoreDbId: firebaseConfig.firestoreDatabaseId || '(default)',
     firestoreApiKey: firebaseConfig.apiKey || '',
     syncToken: syncToken || '',
+    ownerId: ownerId || '',
     sourcePonyId: sourcePonyId || '',
     seedPonies: compactSeed,
     connectedPonyIds: uniqueConnectedIds,
@@ -112,7 +118,12 @@ export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): st
     '// @match        https://pony.town/*',
     '// @match        https://*.pony.town/*',
     '// @grant        GM_registerMenuCommand',
+    '// @grant        GM_xmlhttpRequest',
     '// @grant        unsafeWindow',
+    '// @connect      firestore.googleapis.com',
+    '// @connect      ais-dev-lmhozculahikynaealplvb-37470597442.us-east1.run.app',
+    '// @connect      ais-pre-lmhozculahikynaealplvb-37470597442.us-east1.run.app',
+    '// @connect      *',
     '// @run-at       document-idle',
     '// @noframes',
     '// ==/UserScript==',
@@ -124,6 +135,38 @@ export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): st
     '  if (targetWin.top !== targetWin.self) return;',
     '',
     `  var cfg = ${configJson};`,
+    '',
+    "  if (typeof GM_xmlhttpRequest === 'function') {",
+    '    cfg.gmRequest = function (opts) {',
+    '      return new Promise(function (resolve, reject) {',
+    '        try {',
+    '          GM_xmlhttpRequest({',
+    "            method: (opts && opts.method) || 'GET',",
+    '            url: opts && opts.url,',
+    '            headers: (opts && opts.headers) || {},',
+    '            data: opts && opts.body !== undefined ? opts.body : undefined,',
+    '            timeout: 15000,',
+    '            onload: function (res) {',
+    '              resolve({',
+    '                ok: res.status >= 200 && res.status < 300,',
+    '                status: res.status,',
+    '                text: function () { return Promise.resolve(res.responseText || ""); },',
+    '                json: function () {',
+    '                  return new Promise(function (resFn, rejFn) {',
+    '                    try { resFn(JSON.parse(res.responseText || "null")); } catch (err) { rejFn(err); }',
+    '                  });',
+    '                }',
+    '              });',
+    '            },',
+    '            onerror: function (err) { reject(err || new Error("GM_xmlhttpRequest error")); },',
+    '            ontimeout: function () { reject(new Error("GM_xmlhttpRequest timeout")); }',
+    '          });',
+    '        } catch (err) {',
+    '          reject(err);',
+    '        }',
+    '      });',
+    '    };',
+    '  }',
     '',
     '  function runPonyFriends() {',
     '    try {',

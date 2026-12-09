@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { PonyNode, WebConnection, ConnectionType, CustomStatus } from '../types/pony';
-import { getNormalizedPonySplits, calculateLoveFlowStats, getPonyTotalOverallLove, getUserMainPony, sortPonies } from '../utils/calculations';
+import { getNormalizedPonySplits, calculateLoveFlowStats, getPonyTotalOverallLove, getUserMainPony, sortPonies, computeNetworkLayoutPositions, NetworkLayoutType } from '../utils/calculations';
 import { 
   Sparkles, 
   Plus, 
@@ -276,6 +276,25 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   const panStartRef = useRef({ x: 0, y: 0 });
   panStartRef.current = panStart;
   const [localDragPositions, setLocalDragPositions] = useState<Record<string, { x: number; y: number }>>({});
+  const [activeLayout, setActiveLayout] = useState<NetworkLayoutType>(() => {
+    try {
+      const savedLayout = localStorage.getItem('pony_network_active_layout') as NetworkLayoutType | null;
+      if (savedLayout && ['hierarchy', 'circular', 'web', 'grid', 'firstLayer', 'custom'].includes(savedLayout)) {
+        return savedLayout;
+      }
+      const savedPos = localStorage.getItem('pony_network_custom_layout_positions');
+      if (savedPos) {
+        const parsed = JSON.parse(savedPos);
+        if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+          return 'custom';
+        }
+      }
+    } catch (e) {}
+    return 'grid';
+  });
+  const activeLayoutRef = useRef<NetworkLayoutType>(activeLayout);
+  activeLayoutRef.current = activeLayout;
+
   const [localViewPositions, setLocalViewPositions] = useState<Record<string, { x: number; y: number }>>(() => {
     try {
       const saved = localStorage.getItem('pony_network_custom_layout_positions');
@@ -285,6 +304,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   });
   const localViewPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
   localViewPositionsRef.current = localViewPositions;
+  const knownPonyIdsRef = useRef<Set<string>>(new Set());
+  const hasInitializedPonyIdsRef = useRef(false);
   const localDragPositionsRef = useRef<Record<string, { x: number; y: number }>>({});
   const dragStartMouseRef = useRef({ x: 0, y: 0 });
   const initialPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
@@ -447,6 +468,58 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   useEffect(() => {
     return () => cancelTransformAnimation();
   }, [cancelTransformAnimation]);
+
+  // Automatically organize newly added ponies onto the network layout using the user's active sort option
+  useEffect(() => {
+    if (ponies.length === 0) return;
+    const currentIds = new Set(ponies.map((p) => p.id));
+
+    if (!hasInitializedPonyIdsRef.current) {
+      knownPonyIdsRef.current = currentIds;
+      hasInitializedPonyIdsRef.current = true;
+      return;
+    }
+
+    const addedIds: string[] = [];
+    currentIds.forEach((id) => {
+      if (!knownPonyIdsRef.current.has(id)) addedIds.push(id);
+    });
+    knownPonyIdsRef.current = currentIds;
+
+    if (addedIds.length === 0) return;
+
+    const effectiveLayout: NetworkLayoutType = firstLayerOnly ? 'firstLayer' : activeLayoutRef.current;
+    if (effectiveLayout === 'custom') {
+      const nextMap = { ...localViewPositionsRef.current };
+      let changed = false;
+      ponies.forEach((p) => {
+        if (addedIds.includes(p.id) || !nextMap[p.id]) {
+          nextMap[p.id] = { x: p.x, y: p.y };
+          changed = true;
+        }
+      });
+      if (changed) {
+        localViewPositionsRef.current = nextMap;
+        setLocalViewPositions(nextMap);
+        try {
+          localStorage.setItem('pony_network_custom_layout_positions', JSON.stringify(nextMap));
+        } catch (e) {}
+      }
+      return;
+    }
+
+    const posMap = computeNetworkLayoutPositions({
+      ponies,
+      connections,
+      layoutType: effectiveLayout,
+      currentUserId,
+    });
+    localViewPositionsRef.current = posMap;
+    setLocalViewPositions(posMap);
+    try {
+      localStorage.setItem('pony_network_custom_layout_positions', JSON.stringify(posMap));
+    } catch (e) {}
+  }, [ponies, connections, firstLayerOnly, currentUserId]);
 
   // Sync external selectedPonyId & centerTrigger in viewport without re-centering on love pulses
   useEffect(() => {
@@ -628,6 +701,11 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
             posMap[p.id] = ov ? { x: ov.x, y: ov.y } : { x: p.x, y: p.y };
           });
           localStorage.setItem('pony_network_custom_layout_positions', JSON.stringify(posMap));
+          if (hasDraggedRef.current) {
+            setActiveLayout('custom');
+            activeLayoutRef.current = 'custom';
+            localStorage.setItem('pony_network_active_layout', 'custom');
+          }
         } catch (e) {}
 
         if (isAdmin && hasDraggedRef.current && Object.keys(localOnly).length > 0) {
@@ -1074,187 +1152,34 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
   // - web: Connected spiderweb layout around central high-flow hubs
   // - grid: Clean symmetrical alignment
   // - firstLayer: Radial direct connections around focal pony
-  const handleArrangeLayout = useCallback((layoutType: 'hierarchy' | 'circular' | 'web' | 'grid' | 'firstLayer' | 'custom') => {
+  const handleArrangeLayout = useCallback((layoutType: NetworkLayoutType) => {
     if (ponies.length === 0) return;
 
     const centerX = 450;
     const centerY = 300;
-    let updatedPonies: PonyNode[] = [];
-
+    let savedPosMap: Record<string, { x: number; y: number }> = {};
     if (layoutType === 'custom') {
-      let savedPosMap: Record<string, { x: number; y: number }> = {};
       try {
         const saved = localStorage.getItem('pony_network_custom_layout_positions');
         if (saved) savedPosMap = JSON.parse(saved);
       } catch (e) {}
-
-      updatedPonies = ponies.map((p) => {
-        const savedPos = savedPosMap[p.id];
-        if (savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number') {
-          return { ...p, x: savedPos.x, y: savedPos.y };
-        }
-        return p;
-      });
-    } else {
-      // Sort ponies descending by total love received (most love received = apex/core)
-      const sorted = [...ponies].sort((a, b) => {
-        const recA = receivedLoveMap.get(a.id)?.totalReceived || 0;
-        const recB = receivedLoveMap.get(b.id)?.totalReceived || 0;
-        if (recB !== recA) return recB - recA;
-        return (b.loveRatePerDay || 0) - (a.loveRatePerDay || 0);
-      });
-
-      if (sorted.length === 1) {
-        updatedPonies = [{ ...sorted[0], x: centerX, y: centerY }];
-      } else if (layoutType === 'firstLayer') {
-      const focalId = getUserMainPony(ponies, currentUserId)?.id || sorted[0]?.id;
-      const focalPony = sorted.find(p => p.id === focalId) || sorted[0];
-      const neighbors = sorted.filter(p => {
-        if (p.id === focalPony.id) return false;
-        return connections.some(c => (c.source === focalPony.id && c.target === p.id) || (c.target === focalPony.id && c.source === p.id));
-      });
-      const nonNeighbors = sorted.filter(p => p.id !== focalPony.id && !neighbors.some(n => n.id === p.id));
-
-      const radius = Math.min(260, Math.max(160, neighbors.length * 35));
-      const neighborPositions = neighbors.map((p, idx) => {
-        const angle = (idx / Math.max(1, neighbors.length)) * 2 * Math.PI - Math.PI / 2;
-        return {
-          ...p,
-          x: Math.round(centerX + Math.cos(angle) * radius),
-          y: Math.round(centerY + Math.sin(angle) * radius),
-        };
-      });
-
-      const outerRadius = radius + 150;
-      const nonNeighborPositions = nonNeighbors.map((p, idx) => {
-        const angle = (idx / Math.max(1, nonNeighbors.length)) * 2 * Math.PI - Math.PI / 4;
-        return {
-          ...p,
-          x: Math.round(centerX + Math.cos(angle) * outerRadius),
-          y: Math.round(centerY + Math.sin(angle) * outerRadius),
-        };
-      });
-
-      updatedPonies = [
-        { ...focalPony, x: centerX, y: centerY },
-        ...neighborPositions,
-        ...nonNeighborPositions,
-      ];
-    } else if (layoutType === 'circular') {
-      // Circular Orbit: Symmetrical ring
-      const radius = sorted.length <= 6 ? 180 : sorted.length <= 12 ? 230 : 280;
-      updatedPonies = sorted.map((p, idx) => {
-        const angle = (idx / sorted.length) * 2 * Math.PI - Math.PI / 2;
-        return {
-          ...p,
-          x: Math.round(centerX + Math.cos(angle) * radius),
-          y: Math.round(centerY + Math.sin(angle) * radius),
-        };
-      });
-    } else if (layoutType === 'web') {
-      // Spiderweb / Concentric Hub Layout:
-      // Center hub = top pony, with radiating concentric rings
-      const hub = sorted[0];
-      const rest = sorted.slice(1);
-      const innerCount = Math.min(6, rest.length);
-      const outerCount = rest.length - innerCount;
-
-      const innerRing = rest.slice(0, innerCount).map((p, idx) => {
-        const angle = (idx / innerCount) * 2 * Math.PI - Math.PI / 2;
-        return {
-          ...p,
-          x: Math.round(centerX + Math.cos(angle) * 160),
-          y: Math.round(centerY + Math.sin(angle) * 160),
-        };
-      });
-
-      const outerRing = rest.slice(innerCount).map((p, idx) => {
-        const angle = (idx / Math.max(1, outerCount)) * 2 * Math.PI - Math.PI / 4;
-        return {
-          ...p,
-          x: Math.round(centerX + Math.cos(angle) * 290),
-          y: Math.round(centerY + Math.sin(angle) * 290),
-        };
-      });
-
-      updatedPonies = [{ ...hub, x: centerX, y: centerY }, ...innerRing, ...outerRing];
-    } else if (layoutType === 'grid') {
-      // Symmetrical Matrix Grid
-      const cols = Math.ceil(Math.sqrt(sorted.length));
-      const colSpacing = 160;
-      const rowSpacing = 140;
-      const startX = centerX - ((cols - 1) * colSpacing) / 2;
-      const rows = Math.ceil(sorted.length / cols);
-      const startY = centerY - ((rows - 1) * rowSpacing) / 2;
-
-      updatedPonies = sorted.map((p, idx) => {
-        const col = idx % cols;
-        const row = Math.floor(idx / cols);
-        return {
-          ...p,
-          x: Math.round(startX + col * colSpacing),
-          y: Math.round(startY + row * rowSpacing),
-        };
-      });
-    } else {
-      // 'hierarchy': Pyramid or Tiered Orbits
-      if (sorted.length <= 4) {
-        updatedPonies = sorted.map((p, idx) => {
-          if (idx === 0) return { ...p, x: centerX, y: centerY - 140 };
-          const subCount = sorted.length - 1;
-          const spacing = 220;
-          const startX = centerX - ((subCount - 1) * spacing) / 2;
-          return {
-            ...p,
-            x: Math.round(startX + (idx - 1) * spacing),
-            y: centerY + 100,
-          };
-        });
-      } else {
-        const coreCount = Math.min(2, Math.ceil(sorted.length * 0.25));
-        const midCount = Math.min(6, Math.ceil(sorted.length * 0.5));
-
-        updatedPonies = sorted.map((p, idx) => {
-          if (idx < coreCount) {
-            if (coreCount === 1) return { ...p, x: centerX, y: centerY };
-            const angle = (idx / coreCount) * 2 * Math.PI - Math.PI / 2;
-            return {
-              ...p,
-              x: Math.round(centerX + Math.cos(angle) * 75),
-              y: Math.round(centerY + Math.sin(angle) * 75),
-            };
-          } else if (idx < coreCount + midCount) {
-            const midIdx = idx - coreCount;
-            const angle = (midIdx / midCount) * 2 * Math.PI - Math.PI / 2;
-            return {
-              ...p,
-              x: Math.round(centerX + Math.cos(angle) * 210),
-              y: Math.round(centerY + Math.sin(angle) * 210),
-            };
-          } else {
-            const outerIdx = idx - (coreCount + midCount);
-            const outerCount = sorted.length - (coreCount + midCount);
-            const angle = (outerIdx / outerCount) * 2 * Math.PI - Math.PI / 4;
-            return {
-              ...p,
-              x: Math.round(centerX + Math.cos(angle) * 330),
-              y: Math.round(centerY + Math.sin(angle) * 330),
-            };
-          }
-        });
-      }
     }
-  }
 
-    const viewMap: Record<string, { x: number; y: number }> = {};
-    const posMap: Record<string, { x: number; y: number }> = {};
-    updatedPonies.forEach(p => {
-      viewMap[p.id] = { x: p.x, y: p.y };
-      posMap[p.id] = { x: p.x, y: p.y };
+    const posMap = computeNetworkLayoutPositions({
+      ponies,
+      connections,
+      layoutType,
+      currentUserId,
+      savedCustomPositions: savedPosMap,
     });
-    setLocalViewPositions(viewMap);
+
+    setActiveLayout(layoutType);
+    activeLayoutRef.current = layoutType;
+    localViewPositionsRef.current = posMap;
+    setLocalViewPositions(posMap);
 
     try {
+      localStorage.setItem('pony_network_active_layout', layoutType);
       localStorage.setItem('pony_network_custom_layout_positions', JSON.stringify(posMap));
     } catch (e) {}
 
@@ -1269,7 +1194,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
     targetTransformRef.current = nextLayoutTransform;
     applyWorldTransform(nextLayoutTransform);
     setIsOrderDropdownOpen(false);
-  }, [ponies, isAdmin, currentUserId, connections, receivedLoveMap, onUpdatePonies, onUpdatePony, getViewportSize, applyWorldTransform, cancelTransformAnimation]);
+  }, [ponies, currentUserId, connections, getViewportSize, applyWorldTransform, cancelTransformAnimation]);
 
   const isMatch = (pony: PonyNode) => {
     if (!searchQuery.trim()) return true;
@@ -1380,38 +1305,43 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
             >
               <button
                 onClick={() => handleArrangeLayout('custom')}
-                className="w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors cursor-pointer"
+                className={`w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors flex items-center justify-between cursor-pointer ${activeLayout === 'custom' ? 'font-bold' : ''}`}
                 style={{ color: theme.textColor }}
               >
-                Custom Layout
+                <span>Custom Layout</span>
+                {activeLayout === 'custom' && <Check className="w-3.5 h-3.5" style={{ color: theme.buttonColor }} />}
               </button>
               <button
                 onClick={() => handleArrangeLayout('hierarchy')}
-                className="w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors cursor-pointer"
+                className={`w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors flex items-center justify-between cursor-pointer ${activeLayout === 'hierarchy' ? 'font-bold' : ''}`}
                 style={{ color: theme.textColor }}
               >
-                Hierarchy
+                <span>Hierarchy</span>
+                {activeLayout === 'hierarchy' && <Check className="w-3.5 h-3.5" style={{ color: theme.buttonColor }} />}
               </button>
               <button
                 onClick={() => handleArrangeLayout('circular')}
-                className="w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors cursor-pointer"
+                className={`w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors flex items-center justify-between cursor-pointer ${activeLayout === 'circular' ? 'font-bold' : ''}`}
                 style={{ color: theme.textColor }}
               >
-                Circular
+                <span>Circular</span>
+                {activeLayout === 'circular' && <Check className="w-3.5 h-3.5" style={{ color: theme.buttonColor }} />}
               </button>
               <button
                 onClick={() => handleArrangeLayout('web')}
-                className="w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors cursor-pointer"
+                className={`w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors flex items-center justify-between cursor-pointer ${activeLayout === 'web' ? 'font-bold' : ''}`}
                 style={{ color: theme.textColor }}
               >
-                Matrix
+                <span>Matrix</span>
+                {activeLayout === 'web' && <Check className="w-3.5 h-3.5" style={{ color: theme.buttonColor }} />}
               </button>
               <button
                 onClick={() => handleArrangeLayout('grid')}
-                className="w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors cursor-pointer"
+                className={`w-full text-left px-3 py-2 hover:bg-white/10 font-medium transition-colors flex items-center justify-between cursor-pointer ${activeLayout === 'grid' ? 'font-bold' : ''}`}
                 style={{ color: theme.textColor }}
               >
-                Grid
+                <span>Grid</span>
+                {activeLayout === 'grid' && <Check className="w-3.5 h-3.5" style={{ color: theme.buttonColor }} />}
               </button>
               {adminSettings.allowMyPoniesSort && (
                 <button

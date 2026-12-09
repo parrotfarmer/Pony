@@ -23,7 +23,9 @@ import {
   getUserMainPony,
   getSortedStatuses,
   reconcilePoniesAccrual,
-  getPonyTotalOverallLove
+  getPonyTotalOverallLove,
+  computeNetworkLayoutPositions,
+  NetworkLayoutType
 } from './utils/calculations';
 import { resizeImageToMax } from './utils/imageUtils';
 import { hasBackendSyncServer } from './utils/apiEnv';
@@ -1754,11 +1756,51 @@ export default function App() {
         lastAccruedAt: newPony.lastAccruedAt || nowIso,
       };
 
-      setPonies((prev) => [...prev, ponyWithRole]);
+      let resolvedX = ponyWithRole.x;
+      let resolvedY = ponyWithRole.y;
+      if (!addPonyInitialPos) {
+        try {
+          const savedLayout = localStorage.getItem('pony_network_active_layout') as NetworkLayoutType | null;
+          let savedPosMap: Record<string, { x: number; y: number }> = {};
+          const rawPos = localStorage.getItem('pony_network_custom_layout_positions');
+          if (rawPos) {
+            const parsed = JSON.parse(rawPos);
+            if (parsed && typeof parsed === 'object') savedPosMap = parsed;
+          }
+          const layoutType: NetworkLayoutType =
+            savedLayout && ['hierarchy', 'circular', 'web', 'grid', 'firstLayer', 'custom'].includes(savedLayout)
+              ? savedLayout
+              : Object.keys(savedPosMap).length > 0
+                ? 'custom'
+                : 'grid';
+          const candidateList = [...latestPoniesRef.current, ponyWithRole];
+          const arranged = computeNetworkLayoutPositions({
+            ponies: candidateList,
+            connections: latestConnectionsRef.current,
+            layoutType,
+            currentUserId: user.uid,
+            savedCustomPositions: savedPosMap,
+            preservePositionIds: new Set(latestPoniesRef.current.map((p) => p.id)),
+          });
+          if (arranged[safeId]) {
+            resolvedX = arranged[safeId].x;
+            resolvedY = arranged[safeId].y;
+          }
+        } catch {}
+      }
+      const positionedPony: PonyNode = {
+        ...ponyWithRole,
+        x: resolvedX,
+        y: resolvedY,
+      };
+
+      const nextPoniesList = [...latestPoniesRef.current, positionedPony];
+      latestPoniesRef.current = nextPoniesList;
+      setPonies(nextPoniesList);
       const firestoreDoc = authIsAdmin
-        ? ponyWithRole
+        ? positionedPony
         : {
-            ...ponyWithRole,
+            ...positionedPony,
             isOriginalAdmin: false,
             isAdmin: false,
           };
@@ -1789,7 +1831,7 @@ export default function App() {
       setSelectedPonyId(safeId);
       setFullDetailPonyId(safeId);
     },
-    [canUserAddPony, user, authIsAdmin, targetDate]
+    [canUserAddPony, user, authIsAdmin, targetDate, addPonyInitialPos]
   );
 
   // Connection Handlers (Firebase Auth required)
@@ -1930,25 +1972,24 @@ export default function App() {
     if (!user || !isFirestorePoniesReady || !isFirestoreConnsReady) return;
     if (Date.now() < syncPoniesBackoffUntilRef.current) return;
 
-    const userOwnedIds = new Set<string>();
-    for (let i = 0; i < ponies.length; i++) {
-      if (ponies[i].ownerId === user.uid) userOwnedIds.add(ponies[i].id);
-    }
-    if (currentUserPony) userOwnedIds.add(currentUserPony.id);
+    const effectiveSourcePonyId =
+      currentUserPony?.id || ponies.find((p) => p.ownerId === user.uid)?.id || '';
 
-    const connectedPonyIds = Array.from(
-      new Set(
-        connections
-          .map((c) =>
-            userOwnedIds.has(c.source) && !userOwnedIds.has(c.target)
-              ? c.target
-              : userOwnedIds.has(c.target) && !userOwnedIds.has(c.source)
-                ? c.source
-                : ''
+    const connectedPonyIds = effectiveSourcePonyId
+      ? Array.from(
+          new Set(
+            connections
+              .map((c) =>
+                c.source === effectiveSourcePonyId && c.target !== effectiveSourcePonyId
+                  ? c.target
+                  : c.target === effectiveSourcePonyId && c.source !== effectiveSourcePonyId
+                    ? c.source
+                    : ''
+              )
+              .filter(Boolean)
           )
-          .filter(Boolean)
-      )
-    );
+        )
+      : [];
     const syncTheme = {
       bgColor: theme.bgColor,
       textColor: theme.textColor,
@@ -2140,9 +2181,9 @@ export default function App() {
           const normalizedUsername = (ev.username || '').trim().toLowerCase();
           const matchedTarget = ev.targetPonyId
             ? currentPonies.find((p) => p.id === ev.targetPonyId)
-            : currentPonies.find(
-                (p) => (!normalizedUsername || p.name.trim().toLowerCase() === normalizedUsername)
-              );
+            : (normalizedUsername
+                ? currentPonies.find((p) => p.name.trim().toLowerCase() === normalizedUsername)
+                : undefined);
 
           if (!matchedTarget || matchedTarget.id === sourcePony.id) {
             ackIds.push(ev.id);
