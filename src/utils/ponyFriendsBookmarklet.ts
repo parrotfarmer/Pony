@@ -24,6 +24,7 @@ export interface BuildBookmarkletOptions {
   registeredPonies: BookmarkletRegisteredPony[];
   connectedPonyIds: string[];
   theme: BookmarkletTheme;
+  isUserscript?: boolean;
 }
 
 function buildPonyFriendsConfig({
@@ -33,6 +34,7 @@ function buildPonyFriendsConfig({
   registeredPonies,
   connectedPonyIds,
   theme,
+  isUserscript = false,
 }: BuildBookmarkletOptions) {
   const safeOrigin = (appOrigin || '').replace(/\/+$/, '');
   const compactSeed = registeredPonies
@@ -43,6 +45,7 @@ function buildPonyFriendsConfig({
   const uniqueConnectedIds = Array.from(new Set(connectedPonyIds.filter(Boolean))).slice(0, 400);
 
   return {
+    isUserscript: Boolean(isUserscript),
     appOrigin: safeOrigin && /^https?:\/\//i.test(safeOrigin) ? safeOrigin : '',
     profileBaseUrl: safeOrigin && /^https?:\/\//i.test(safeOrigin) ? `${safeOrigin}/` : 'https://parrotfarmer.github.io/Pony/',
     addFriendUrl: safeOrigin && /^https?:\/\//i.test(safeOrigin) ? `${safeOrigin}/api/add-friend` : '',
@@ -84,7 +87,7 @@ function getPonyFriendsRunnerFunction(): string {
 }
 
 export function buildPonyFriendsBookmarklet(options: BuildBookmarkletOptions): string {
-  const config = buildPonyFriendsConfig(options);
+  const config = buildPonyFriendsConfig({ ...options, isUserscript: false });
   const configJson = serializeBookmarkletConfig(config);
   const runnerFn = getPonyFriendsRunnerFunction();
 
@@ -96,7 +99,7 @@ export function buildPonyFriendsBookmarklet(options: BuildBookmarkletOptions): s
 }
 
 export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): string {
-  const config = buildPonyFriendsConfig(options);
+  const config = buildPonyFriendsConfig({ ...options, isUserscript: true });
   const configJson = serializeBookmarkletConfig(config);
   const runnerFn = getPonyFriendsRunnerFunction();
 
@@ -127,6 +130,53 @@ export function buildPonyFriendsUserscript(options: BuildBookmarkletOptions): st
     '      targetWin.__PT_CFG = cfg;',
     '    } catch (err) {}',
     `    ${runnerFn}(targetWin, document, cfg);`,
+    '',
+    '    try {',
+    '      var doc = document;',
+    '      var floatBtnId = "pt-fo-float-btn";',
+    '      function ensureFloatBtn() {',
+    '        var fb = doc.getElementById(floatBtnId);',
+    '        if (!fb) {',
+    '          fb = doc.createElement("div");',
+    '          fb.id = floatBtnId;',
+    '          fb.innerHTML = "&#129412;";',
+    '          fb.title = "Open Pony Friends";',
+    '          var btnColor = (cfg.theme && cfg.theme.buttonColor) || "#3b82f6";',
+    '          var btnText = (cfg.theme && cfg.theme.buttonTextColor) || "#ffffff";',
+    '          var borderCol = (cfg.theme && cfg.theme.borderColor) || "#06b6d4";',
+    '          fb.style.cssText = "position:fixed;top:16px;right:14px;z-index:2147483647;width:38px;height:38px;border-radius:50%;background:" + btnColor + ";color:" + btnText + ";border:2px solid " + borderCol + ";display:none;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.6);font-size:18px;user-select:none;";',
+    '          fb.onclick = function() {',
+    '            var modal = doc.getElementById("pt-friends-only-modal");',
+    '            if (modal) {',
+    '              modal.style.display = "flex";',
+    '            }',
+    '            fb.style.display = "none";',
+    '          };',
+    '          (doc.body || doc.documentElement).appendChild(fb);',
+    '        }',
+    '        return fb;',
+    '      }',
+    '',
+    '      var observer = new MutationObserver(function() {',
+    '        var modal = doc.getElementById("pt-friends-only-modal");',
+    '        var closeBtn = doc.getElementById("pt-fo-close-btn");',
+    '        var fb = ensureFloatBtn();',
+    '        if (closeBtn && closeBtn.getAttribute("data-min-patched") !== "1") {',
+    '          closeBtn.setAttribute("data-min-patched", "1");',
+    '          closeBtn.innerHTML = "&#8722;";',
+    '          closeBtn.title = "Minimize";',
+    '          closeBtn.style.fontSize = "18px";',
+    '          closeBtn.onclick = function(e) {',
+    '            if (e) { e.stopPropagation(); }',
+    '            if (modal) {',
+    '              modal.style.display = "none";',
+    '            }',
+    '            fb.style.display = "flex";',
+    '          };',
+    '        }',
+    '      });',
+    '      observer.observe(doc.body || doc.documentElement, { childList: true, subtree: true });',
+    '    } catch (e) {}',
     '  }',
     '',
     "  if (typeof GM_registerMenuCommand === 'function') {",

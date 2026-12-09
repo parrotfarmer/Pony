@@ -201,24 +201,6 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
     }
   };
 
-  const handleSaveBookmarksHtml = () => {
-    try {
-      const blob = new Blob([bookmarksHtml], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'pony-friends-bookmark.html';
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setSavedBookmarksHtml(true);
-      setTimeout(() => setSavedBookmarksHtml(false), 2000);
-    } catch {
-      // Fallback ignored cleanly
-    }
-  };
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 animate-in fade-in duration-200">
       <div
@@ -292,20 +274,6 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
               <div className="ml-auto flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleSaveBookmarksHtml}
-                  className="inline-flex items-center px-3 py-2 rounded-xl font-semibold text-xs border hover:opacity-85 transition-all cursor-pointer theme-border-hover"
-                  style={{
-                    backgroundColor: theme.bgColor,
-                    color: theme.textColor,
-                    borderColor: effectiveBorderColor,
-                  }}
-                  title="Download a bookmarks .html file containing the Pony Friends bookmarklet"
-                >
-                  <span>{savedBookmarksHtml ? 'Saved!' : 'Save HTML'}</span>
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => setIsUserscriptOpen((prev) => !prev)}
                   aria-expanded={isUserscriptOpen}
                   className="inline-flex items-center px-3 py-2 rounded-xl font-semibold text-xs border hover:opacity-85 transition-all cursor-pointer theme-border-hover"
@@ -321,7 +289,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
             </div>
 
             <p className="text-[10px] opacity-70 leading-relaxed" style={{ color: theme.textColor }}>
-              Drag the <strong>Pony Friends</strong> button above to your browser&apos;s bookmarks bar, then click it while on Pony Town. You can also save <strong>pony-friends-bookmark.html</strong> to import the bookmarklet into browsers that support HTML bookmark imports.
+              Drag the <strong>Pony Friends</strong> button above to your browser&apos;s bookmarks bar, then click it while on Pony Town.
             </p>
 
             {isUserscriptOpen && (
@@ -364,7 +332,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
                 </div>
 
                 <p className="text-[10px] opacity-70 leading-relaxed" style={{ color: theme.textColor }}>
-                  Save <strong>pony-friends.user.js</strong> or copy the script into a userscript manager.
+                  Save <strong>pony-friends-userscript.zip</strong> or copy the script into a userscript manager.
                 </p>
               </div>
             )}
