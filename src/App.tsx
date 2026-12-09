@@ -1990,6 +1990,20 @@ export default function App() {
           )
         )
       : [];
+
+    if (typeof window !== 'undefined' && window.opener && effectiveSourcePonyId) {
+      try {
+        window.opener.postMessage(
+          {
+            type: 'PONY_NETWORK_CONNECTIONS_SYNC',
+            sourcePonyId: effectiveSourcePonyId,
+            ponies: ponies.map((p) => ({ id: p.id, name: p.name })),
+            connectedPonyIds,
+          },
+          '*'
+        );
+      } catch {}
+    }
     const syncTheme = {
       bgColor: theme.bgColor,
       textColor: theme.textColor,
