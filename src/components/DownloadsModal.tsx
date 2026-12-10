@@ -292,6 +292,10 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
               Drag the <strong>Pony Friends</strong> button above to your browser&apos;s bookmarks bar, then click it while on Pony Town. To reflect connection changes made on the website, replace your saved bookmark and refresh Pony Town.
             </p>
 
+            <p className="text-[10px] opacity-75 leading-relaxed font-medium" style={{ color: theme.textColor }}>
+              Keep your bookmarklet private! It contains your saved friend links and account sync data when you are signed in (when signed out, your personal friends list is not included).
+            </p>
+
             {isUserscriptOpen && (
               <div
                 className="mt-3 pt-3 border-t space-y-2.5"
@@ -332,7 +336,7 @@ export const DownloadsModal: React.FC<DownloadsModalProps> = ({
                 </div>
 
                 <p className="text-[10px] opacity-70 leading-relaxed" style={{ color: theme.textColor }}>
-                  Save <strong>pony-friends-userscript.zip</strong> or copy the script into a userscript manager.
+                  Save <strong>pony-friends-userscript.zip</strong> and load into your userscript manager (such as Tampermonkey or Violentmonkey).
                 </p>
               </div>
             )}
