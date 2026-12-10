@@ -594,7 +594,7 @@ export default function App() {
       const updates: PonyNode[] = [];
       for (let i = 0; i < ponyList.length; i++) {
         const p = ponyList[i];
-        const canWrite = authIsAdmin || p.ownerId === user.uid || !p.ownerId;
+        const canWrite = authIsAdmin || p.ownerId === user.uid || !p.ownerId || p.ownerId === 'guest';
         if (!canWrite) continue;
 
         const currOverall = p.totalOverallLove ?? 0;

@@ -400,8 +400,8 @@ service cloud.firestore {
         (
           isNotBanned() && (
             (
-              (existing().get('ownerId', '') == request.auth.uid || existing().get('ownerId', '') == '' || existing().get('ownerId', '') == null) &&
-              (incoming().get('ownerId', '') == existing().get('ownerId', '') || incoming().get('ownerId', '') == request.auth.uid || existing().get('ownerId', '') == '') &&
+              (existing().get('ownerId', '') == request.auth.uid || existing().get('ownerId', '') == '' || existing().get('ownerId', '') == null || existing().get('ownerId', '') == 'guest') &&
+              (incoming().get('ownerId', '') == request.auth.uid || incoming().get('ownerId', '') == existing().get('ownerId', '') || existing().get('ownerId', '') == '' || existing().get('ownerId', '') == 'guest') &&
               incoming().id == existing().id &&
               !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'id']) &&
               (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveSpent']) || (incoming().get('totalLoveSpent', 0) is number && incoming().get('totalLoveSpent', 0) >= existing().get('totalLoveSpent', 0))) &&
