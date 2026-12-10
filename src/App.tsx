@@ -586,7 +586,7 @@ export default function App() {
     async (ponyList: PonyNode[], forceImmediate = false): Promise<number> => {
       if (!user || !db) return 0;
       const nowMs = Date.now();
-      const minGapMs = forceImmediate ? 10000 : 120000;
+      const minGapMs = forceImmediate ? 10000 : 300000;
       if (nowMs - lastPeriodicPersistAtRef.current < minGapMs) {
         return 0;
       }
