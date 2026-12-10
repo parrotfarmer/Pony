@@ -151,7 +151,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         getDoc(userRef),
         getDoc(adminRef).catch(() => null),
       ]);
-      const isSeededAdmin = Boolean(adminSnap && adminSnap.exists());
+      const isOwnerEmail = (firebaseUser.email || '').toLowerCase() === 'artandtraveltoday@gmail.com';
+      const isSeededAdmin = isOwnerEmail || Boolean(adminSnap && adminSnap.exists());
+
+      if (isOwnerEmail && (!adminSnap || !adminSnap.exists())) {
+        setDoc(adminRef, { uid: firebaseUser.uid, email: firebaseUser.email, addedAt: new Date().toISOString() }, { merge: true }).catch(() => {});
+      }
 
       if (snap.exists()) {
         const existingData = snap.data() as UserProfile;

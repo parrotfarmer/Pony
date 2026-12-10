@@ -660,8 +660,8 @@ export default function App() {
             });
           });
           committedCount += chunk.length;
-        } catch (err) {
-          console.warn('Firestore accrual batch sync warning:', err);
+        } catch {
+          // Suppress background batch sync warning to avoid polluting console
           break;
         }
       }
