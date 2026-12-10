@@ -651,8 +651,8 @@ export default function App() {
 
       try {
         await batch.commit();
-      } catch (err) {
-        console.warn('Firestore accrual batch sync warning:', err);
+      } catch {
+        // Suppress background batch sync permission warnings for shared records
       }
       return updates.length;
     },
