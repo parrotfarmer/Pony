@@ -594,13 +594,17 @@ export default function App() {
       const updates: PonyNode[] = [];
       for (let i = 0; i < ponyList.length; i++) {
         const p = ponyList[i];
-        const canWrite = authIsAdmin || p.ownerId === user.uid || !p.ownerId || p.ownerId === 'guest';
+        const rawDoc = rawFirestorePoniesMapRef.current.get(p.id);
+        const owner = rawDoc?.ownerId || p.ownerId || '';
+        const canWrite = authIsAdmin || !owner || owner === 'guest' || owner === user.uid;
         if (!canWrite) continue;
+        if (rawDoc && rawDoc.ownerId && rawDoc.ownerId !== user.uid && !authIsAdmin && rawDoc.ownerId !== 'guest') {
+          continue;
+        }
 
         const currOverall = p.totalOverallLove ?? 0;
         const currCurrent = p.currentLoveTotal ?? 0;
         const currAccruedAt = p.lastAccruedAt || '';
-        const rawDoc = rawFirestorePoniesMapRef.current.get(p.id);
         const prevPersisted = lastPersistedAccrualRef.current.get(p.id);
 
         if (!prevPersisted) {
@@ -627,8 +631,10 @@ export default function App() {
       const nowIso = new Date(nowMs).toISOString();
       const batch = writeBatch(db);
       updates.forEach((p) => {
+        const rawDoc = rawFirestorePoniesMapRef.current.get(p.id);
+        const resolvedOwner = rawDoc?.ownerId && rawDoc.ownerId !== 'guest' ? rawDoc.ownerId : (p.ownerId && p.ownerId !== 'guest' ? p.ownerId : user.uid);
         const payload = stripUndefined({
-          ownerId: p.ownerId || user.uid,
+          ownerId: resolvedOwner,
           totalOverallLove: p.totalOverallLove ?? 0,
           currentLoveTotal: p.currentLoveTotal ?? 0,
           lastAccruedDate: p.lastAccruedDate || nowIso.split('T')[0],
