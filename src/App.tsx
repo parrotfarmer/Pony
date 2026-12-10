@@ -594,7 +594,7 @@ export default function App() {
       const updates: PonyNode[] = [];
       for (let i = 0; i < ponyList.length; i++) {
         const p = ponyList[i];
-        const canWrite = authIsAdmin || p.ownerId === user.uid;
+        const canWrite = authIsAdmin || p.ownerId === user.uid || !p.ownerId;
         if (!canWrite) continue;
 
         const currOverall = p.totalOverallLove ?? 0;
@@ -628,6 +628,7 @@ export default function App() {
       const batch = writeBatch(db);
       updates.forEach((p) => {
         const payload = stripUndefined({
+          ownerId: p.ownerId || user.uid,
           totalOverallLove: p.totalOverallLove ?? 0,
           currentLoveTotal: p.currentLoveTotal ?? 0,
           lastAccruedDate: p.lastAccruedDate || nowIso.split('T')[0],

@@ -22,7 +22,11 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin')
+      );
     }
 
     function isBanned() {
@@ -393,10 +397,10 @@ service cloud.firestore {
         (
           isNotBanned() && (
             (
-              existing().ownerId == request.auth.uid &&
-              incoming().ownerId == existing().ownerId &&
+              (existing().get('ownerId', '') == request.auth.uid || existing().get('ownerId', '') == '' || existing().get('ownerId', '') == null) &&
+              (incoming().get('ownerId', '') == existing().get('ownerId', '') || incoming().get('ownerId', '') == request.auth.uid || existing().get('ownerId', '') == '') &&
               incoming().id == existing().id &&
-              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'ownerId', 'id']) &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'id']) &&
               (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveSpent']) || (incoming().get('totalLoveSpent', 0) is number && incoming().get('totalLoveSpent', 0) >= existing().get('totalLoveSpent', 0))) &&
               (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveGiven']) || (incoming().get('totalLoveGiven', 0) is number && incoming().get('totalLoveGiven', 0) >= existing().get('totalLoveGiven', 0))) &&
               isValidPonyStatusAndBadgesUpdate(incoming(), existing()) &&
