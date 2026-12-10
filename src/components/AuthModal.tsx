@@ -4,6 +4,7 @@ import { useSettings } from '../context/SettingsContext';
 import { X, LogIn, UserPlus, CheckCircle2, KeyRound, Mail, ArrowLeft, AlertTriangle } from 'lucide-react';
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 import { TermsOfServiceModal } from './TermsOfServiceModal';
+import { FIELD_LIMITS, sanitizeLiveInput } from '../utils/inputValidation';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -196,9 +197,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
                 autoComplete="name"
                 type="text"
                 required
+                maxLength={FIELD_LIMITS.displayName}
                 placeholder=""
                 value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
+                onChange={(e) => setDisplayName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.displayName))}
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
@@ -213,9 +215,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
               autoComplete="email"
               type="email"
               required
+              maxLength={FIELD_LIMITS.email}
               placeholder=""
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => setEmail(sanitizeLiveInput(e.target.value, FIELD_LIMITS.email))}
               className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
             />
@@ -246,9 +249,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onOpenPri
                 autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                 type="password"
                 required
+                maxLength={FIELD_LIMITS.password}
                 placeholder=""
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => setPassword(e.target.value.slice(0, FIELD_LIMITS.password))}
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />

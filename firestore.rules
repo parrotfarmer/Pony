@@ -35,10 +35,176 @@ service cloud.firestore {
       return !isBanned();
     }
 
+    function optStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function optNum(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function optList(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function optMap(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is map && data[key].size() <= maxLen);
+    }
+
+    function isSafeImageString(val) {
+      return val == '' || (
+        val is string &&
+        val.size() <= 350000 &&
+        !val.matches('(?i)^\\s*(javascript:|vbscript:|data:image/svg|data:text/html).*')
+      );
+    }
+
+    function isValidUserDoc(data) {
+      return data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+        optStr(data, 'email', 256) &&
+        optStr(data, 'displayName', 128) &&
+        optStr(data, 'photoURL', 2048) &&
+        optStr(data, 'bannedAt', 64) &&
+        optStr(data, 'createdAt', 64) &&
+        optStr(data, 'updatedAt', 64);
+    }
+
+    function isValidTaxonomyDoc(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        optStr(data, 'code', 16) &&
+        optStr(data, 'createdAt', 64);
+    }
+
     function isValidPonyCore(data) {
       return data.id is string && data.id.size() > 0 && data.id.size() <= 128 &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
-        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128;
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        optStr(data, 'species', 128) &&
+        optStr(data, 'element', 128) &&
+        optStr(data, 'location', 128) &&
+        optStr(data, 'color', 64) &&
+        optStr(data, 'accentColor', 64) &&
+        optStr(data, 'avatarIcon', 350000) &&
+        (!( 'avatarIcon' in data ) || data.avatarIcon == null || isSafeImageString(data.avatarIcon)) &&
+        optStr(data, 'profileBgImage', 350000) &&
+        (!( 'profileBgImage' in data ) || data.profileBgImage == null || isSafeImageString(data.profileBgImage)) &&
+        optStr(data, 'profileTextColor', 64) &&
+        optStr(data, 'profileBorderColor', 64) &&
+        optStr(data, 'notes', 2000) &&
+        optStr(data, 'backstory', 1500) &&
+        optStr(data, 'cutieMark', 200) &&
+        optStr(data, 'cutieMarkMeaning', 300) &&
+        optStr(data, 'favoriteTreat', 128) &&
+        optStr(data, 'hobby', 128) &&
+        optStr(data, 'personality', 128) &&
+        optStr(data, 'magicalAffinity', 128) &&
+        optStr(data, 'friendshipLevel', 128) &&
+        optStr(data, 'residence', 128) &&
+        optStr(data, 'ownerName', 128) &&
+        optStr(data, 'status', 128) &&
+        optStr(data, 'startDate', 32) &&
+        optStr(data, 'lastAccruedDate', 32) &&
+        optStr(data, 'lastAccruedAt', 64) &&
+        optStr(data, 'lastProfileUpdateAt', 64) &&
+        optStr(data, 'updatedAt', 64) &&
+        optStr(data, 'secretSpecies', 128) &&
+        optStr(data, 'secretElement', 128) &&
+        optStr(data, 'secretLocation', 128) &&
+        optStr(data, 'secretFavoriteTreat', 128) &&
+        optStr(data, 'secretHobby', 128) &&
+        optStr(data, 'secretPersonality', 128) &&
+        optStr(data, 'secretMagicalAffinity', 128) &&
+        optStr(data, 'secretFriendshipLevel', 128) &&
+        optStr(data, 'secretCutieMark', 200) &&
+        optStr(data, 'secretBackstory', 1500) &&
+        optStr(data, 'secretNotes', 2000) &&
+        optNum(data, 'loveRatePerDay', 0, 1000000) &&
+        optNum(data, 'customDaysOverride', 0, 36500) &&
+        optNum(data, 'payoutPercentage', 0, 100) &&
+        optNum(data, 'treatsReceived', 0, 1000000000) &&
+        optNum(data, 'totalOverallLove', 0, 1000000000) &&
+        optNum(data, 'currentLoveTotal', 0, 1000000000) &&
+        optNum(data, 'totalLoveSpent', 0, 1000000000) &&
+        optNum(data, 'totalLoveGiven', 0, 1000000000) &&
+        optNum(data, 'resonanceMultiplier', 0, 100) &&
+        optNum(data, 'x', -100000, 100000) &&
+        optNum(data, 'y', -100000, 100000) &&
+        optList(data, 'loveSplits', 100) &&
+        optList(data, 'purchasedBadges', 100) &&
+        optList(data, 'acceptedBadges', 100) &&
+        optList(data, 'allowedViewerPonyIds', 200) &&
+        optList(data, 'tags', 20) &&
+        optMap(data, 'customData', 30);
+    }
+
+    function isValidConnectionDoc(data) {
+      return isValidId(data.id) &&
+        isValidId(data.source) &&
+        isValidId(data.target) &&
+        optStr(data, 'connectionType', 64) &&
+        optStr(data, 'notes', 500) &&
+        optStr(data, 'startDate', 32) &&
+        optNum(data, 'strength', 1, 5) &&
+        optNum(data, 'customDaysOverride', 0, 36500);
+    }
+
+    function isValidStatusDoc(data) {
+      return isValidId(data.id) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        optNum(data, 'multiplier', 0, 100) &&
+        optStr(data, 'color', 64) &&
+        optNum(data, 'price', 0, 1000000000) &&
+        optStr(data, 'badgeIcon', 350000) &&
+        (!( 'badgeIcon' in data ) || data.badgeIcon == null || isSafeImageString(data.badgeIcon)) &&
+        optStr(data, 'badgeTitle', 128);
+    }
+
+    function isValidBadgePageDoc(data) {
+      return isValidId(data.id) &&
+        optList(data, 'badgeRows', 30) &&
+        optStr(data, 'specialPageContent', 5000) &&
+        optStr(data, 'updatedAt', 64);
+    }
+
+    function isValidStoreBorderDoc(data) {
+      return isValidId(data.id) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 128 &&
+        optNum(data, 'price', 0, 1000000000) &&
+        optStr(data, 'icon', 350000) &&
+        (!( 'icon' in data ) || data.icon == null || isSafeImageString(data.icon)) &&
+        optStr(data, 'borderColor', 64) &&
+        optStr(data, 'glowColor', 64) &&
+        optStr(data, 'description', 256);
+    }
+
+    function isValidNetworkStateDoc(data) {
+      return optNum(data, 'loveToPowerRatio', 0, 10000) &&
+        optStr(data, 'targetDate', 32) &&
+        optNum(data, 'archivedLove', 0, 1000000000) &&
+        optNum(data, 'reservoirDeductions', 0, 1000000000) &&
+        optMap(data, 'headers', 30) &&
+        optStr(data, 'updatedAt', 64);
+    }
+
+    function isValidUserSettingsDoc(data) {
+      return optStr(data, 'uid', 128) &&
+        optMap(data, 'theme', 40) &&
+        optList(data, 'savedThemes', 25) &&
+        optList(data, 'unlockedBorders', 200) &&
+        optList(data, 'unlockedPerks', 100) &&
+        optList(data, 'unlockedBadges', 100) &&
+        optMap(data, 'dailyFreeGifts', 2000) &&
+        optStr(data, 'badgeProofPonyId', 128) &&
+        optStr(data, 'updatedAt', 64);
+    }
+
+    function isValidAppSettingsDoc(data) {
+      return optNum(data, 'profileUpdateCooldownHours', 0, 8760) &&
+        optNum(data, 'maxPoniesPerUser', 1, 100) &&
+        optStr(data, 'websiteBgImage', 350000) &&
+        (!( 'websiteBgImage' in data ) || data.websiteBgImage == null || isSafeImageString(data.websiteBgImage)) &&
+        optMap(data, 'perkPrices', 50) &&
+        optStr(data, 'updatedAt', 64);
     }
 
     function exchangeStoreEnabled() {
@@ -162,10 +328,10 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isNotBanned() && isOwner(userId) && isValidId(userId) &&
+      allow create: if isNotBanned() && isOwner(userId) && isValidId(userId) && isValidUserDoc(incoming()) &&
         incoming().uid == userId &&
         (!incoming().keys().hasAny(['role', 'isAdmin', 'banned', 'bannedAt']) || (incoming().get('role', '') != 'admin' && incoming().get('isAdmin', false) == false && incoming().get('banned', false) == false));
-      allow update: if isValidId(userId) && (
+      allow update: if isValidId(userId) && isValidUserDoc(incoming()) && (
         isAdmin() || (
           isNotBanned() &&
           isOwner(userId) &&
@@ -185,17 +351,20 @@ service cloud.firestore {
 
     match /species/{id} {
       allow read: if true;
-      allow write: if isValidId(id) && isAdmin();
+      allow create, update: if isValidId(id) && isValidTaxonomyDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(id) && isAdmin();
     }
 
     match /elements/{id} {
       allow read: if true;
-      allow write: if isValidId(id) && isAdmin();
+      allow create, update: if isValidId(id) && isValidTaxonomyDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(id) && isAdmin();
     }
 
     match /locations/{id} {
       allow read: if true;
-      allow write: if isValidId(id) && isAdmin();
+      allow create, update: if isValidId(id) && isValidTaxonomyDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(id) && isAdmin();
     }
 
     match /ponies/{ponyId} {
@@ -285,8 +454,7 @@ service cloud.firestore {
 
     match /connections/{connId} {
       allow read: if true;
-      allow create: if isSignedIn() && isValidId(connId) && incoming().id == connId &&
-        isValidId(incoming().source) && isValidId(incoming().target) && (
+      allow create: if isSignedIn() && isValidId(connId) && isValidConnectionDoc(incoming()) && incoming().id == connId && (
         isAdmin() ||
         (
           isNotBanned() && (
@@ -295,8 +463,7 @@ service cloud.firestore {
           )
         )
       );
-      allow update: if isSignedIn() && isValidId(connId) && incoming().id == connId &&
-        isValidId(incoming().source) && isValidId(incoming().target) && (
+      allow update: if isSignedIn() && isValidId(connId) && isValidConnectionDoc(incoming()) && incoming().id == connId && (
         isAdmin() ||
         (
           isNotBanned() &&
@@ -321,7 +488,8 @@ service cloud.firestore {
 
     match /statuses/{statusId} {
       allow read: if true;
-      allow write: if isValidId(statusId) && isAdmin();
+      allow create, update: if isValidId(statusId) && isValidStatusDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(statusId) && isAdmin();
     }
 
     match /badgePages/{statusId} {
@@ -335,23 +503,26 @@ service cloud.firestore {
         )
       );
       allow list: if isAdmin();
-      allow write: if isValidId(statusId) && isAdmin();
+      allow create, update: if isValidId(statusId) && isValidBadgePageDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(statusId) && isAdmin();
     }
 
     match /storeBorders/{borderId} {
       allow read: if true;
-      allow write: if isValidId(borderId) && isAdmin();
+      allow create, update: if isValidId(borderId) && isValidStoreBorderDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(borderId) && isAdmin();
     }
 
     match /networkState/{stateId} {
       allow read: if true;
-      allow write: if isValidId(stateId) && isAdmin();
+      allow create, update: if isValidId(stateId) && isValidNetworkStateDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(stateId) && isAdmin();
     }
 
     match /userSettings/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(userId) && (
+      allow create: if isValidId(userId) && isValidUserSettingsDoc(incoming()) && (
         isAdmin() ||
         (
           isNotBanned() &&
@@ -360,7 +531,7 @@ service cloud.firestore {
           canUnlockBadgesOnCreate(incoming())
         )
       );
-      allow update: if isValidId(userId) && (
+      allow update: if isValidId(userId) && isValidUserSettingsDoc(incoming()) && (
         isAdmin() ||
         (
           isNotBanned() &&
@@ -374,7 +545,8 @@ service cloud.firestore {
 
     match /appSettings/{settingId} {
       allow read: if true;
-      allow write: if isValidId(settingId) && isAdmin();
+      allow create, update: if isValidId(settingId) && isValidAppSettingsDoc(incoming()) && isAdmin();
+      allow delete: if isValidId(settingId) && isAdmin();
     }
 
     match /{document=**} {

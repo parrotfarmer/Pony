@@ -22,6 +22,17 @@ import { OwnedPoniesModal } from './OwnedPoniesModal';
 import { ImageCropperModal } from './ImageCropperModal';
 import { PonyAvatar } from './PonyAvatar';
 import { resizeImageToMax } from '../utils/imageUtils';
+import {
+  FIELD_LIMITS,
+  clampFiniteNumber,
+  isSafeImageSrc,
+  isValidCssColor,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizePonyPayload,
+  sanitizeText,
+  toSafeCssUrl,
+} from '../utils/inputValidation';
 
 interface PonyDetailModalProps {
   pony: PonyNode | null;
@@ -82,6 +93,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   const [ponySearchQuery, setPonySearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [giftSuccessMsg, setGiftSuccessMsg] = useState<string | null>(null);
+  const [giftErrorMsg, setGiftErrorMsg] = useState<string | null>(null);
 
   // 2-Step Gift Popup Modal states
   const [isGiftModalOpen, setIsGiftModalOpen] = useState(false);
@@ -188,9 +200,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
         bgImage: '',
       }
     : {
-        textColor: pony.profileTextColor || theme.textColor,
-        borderColor: pony.profileBorderColor || theme.borderColor,
-        bgImage: pony.profileBgImage || '',
+        textColor: pony.profileTextColor && isValidCssColor(pony.profileTextColor) ? pony.profileTextColor.trim() : theme.textColor,
+        borderColor: pony.profileBorderColor && isValidCssColor(pony.profileBorderColor) ? pony.profileBorderColor.trim() : theme.borderColor,
+        bgImage: pony.profileBgImage ? sanitizeImageSrc(pony.profileBgImage) : '',
       };
   
   const currentPonyFlowStats = useMemo(() => {
@@ -270,14 +282,16 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
       return;
     }
     const nextTimestamp = !isAdmin && isPonyOwner ? new Date().toISOString() : pony.lastProfileUpdateAt;
-    const updatedPony: PonyNode = {
+    const rawUpdated: PonyNode = {
       ...pony,
       ...profileDraft,
-      name: (profileDraft.name || '').trim() || pony.name,
+      name: sanitizeText(profileDraft.name, FIELD_LIMITS.ponyName) || pony.name,
       avatarIcon: (profileDraft.avatarIcon || '').trim() || pony.avatarIcon || '🦄',
       lastProfileUpdateAt: nextTimestamp,
     };
+    const updatedPony = sanitizePonyPayload(rawUpdated, pony.name);
     lastSyncedBaseRef.current = buildDraftFromPony(updatedPony);
+    setProfileDraft(buildDraftFromPony(updatedPony));
     onUpdatePony(updatedPony);
     setNowMs(Date.now());
     setProfileNotice('Profile saved!');
@@ -359,13 +373,18 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
   };
 
   // Gift of Love handler
-  const handleSendGift = async (amount: number) => {
-    if (!activeViewerPony || activeViewerPony.id === pony.id) return;
-    if (amount <= 0) return;
-    if (viewerExactCurrentLove < amount) {
-      alert(`You need ${Math.ceil(amount - viewerExactCurrentLove)} more Love to send this gift.`);
-      return;
+  const handleSendGift = async (rawAmount: number): Promise<boolean> => {
+    if (!activeViewerPony || activeViewerPony.id === pony.id) return false;
+    const amount = Math.round(rawAmount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > FIELD_LIMITS.loveAmountMax) {
+      setGiftErrorMsg('Please enter a valid positive Love amount.');
+      return false;
     }
+    if (viewerExactCurrentLove < amount) {
+      setGiftErrorMsg(`You need ${Math.ceil(amount - viewerExactCurrentLove)} more Love to send this gift.`);
+      return false;
+    }
+    setGiftErrorMsg(null);
 
     const updatedViewer: PonyNode = {
       ...activeViewerPony,
@@ -386,10 +405,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
           { ...pony, totalOverallLove: rawOverallLove, currentLoveTotal: exactCurrentLove },
           amount
         );
-      } catch (err) {
+      } catch (err: any) {
         console.error('Love gift transfer failed:', err);
-        alert('Could not complete Love transfer. Please try again.');
-        return;
+        setGiftErrorMsg(err?.message || 'Could not complete Love transfer. Please try again.');
+        return false;
       }
     } else {
       onUpdatePony(updatedViewer);
@@ -398,6 +417,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
     setGiftSuccessMsg(`🎁 Sent ${amount} Love to ${pony.name}!`);
     setTimeout(() => setGiftSuccessMsg(null), 4000);
+    return true;
   };
 
   const handleUpdateStatus = (updated: CustomStatus) => {
@@ -553,16 +573,19 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
           color: profileTheme.textColor,
         }}
       >
-        {profileTheme.bgImage && (
-          <div 
-            className="absolute inset-0 z-0 opacity-40 pointer-events-none"
-            style={{ 
-              backgroundImage: `url(${profileTheme.bgImage})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
-            }}
-          />
-        )}
+        {(() => {
+          const safeBgCss = profileTheme.bgImage ? toSafeCssUrl(profileTheme.bgImage) : undefined;
+          return safeBgCss ? (
+            <div 
+              className="absolute inset-0 z-0 opacity-40 pointer-events-none"
+              style={{ 
+                backgroundImage: safeBgCss,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }}
+            />
+          ) : null;
+        })()}
         
         {/* Profile Header */}
         <div 
@@ -599,13 +622,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     name="avatarEmoticon"
                     type="text"
                     autoFocus
-                    maxLength={24}
+                    maxLength={FIELD_LIMITS.emoticon}
                     value={
-                      profileDraft.avatarIcon.startsWith('data:image') || profileDraft.avatarIcon.startsWith('http')
+                      isSafeImageSrc(profileDraft.avatarIcon)
                         ? ''
                         : profileDraft.avatarIcon
                     }
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, avatarIcon: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, avatarIcon: sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon) }))}
                     onBlur={() => {
                       setIsEditingAvatarIcon(false);
                       if (!profileDraft.avatarIcon.trim()) {
@@ -654,7 +677,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       id="pony-detail-avatar-upload"
                       name="avatarFileUpload"
                       type="file"
-                      accept="image/*"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
                       className="hidden"
                       onChange={handleIconUpload}
                     />
@@ -688,8 +711,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   id="pony-detail-name"
                   name="name"
                   type="text"
+                  maxLength={FIELD_LIMITS.ponyName}
                   value={profileDraft.name}
-                  onChange={(e) => setProfileDraft((prev) => ({ ...prev, name: e.target.value }))}
+                  onChange={(e) => setProfileDraft((prev) => ({ ...prev, name: sanitizeLiveInput(e.target.value, FIELD_LIMITS.ponyName) }))}
                   className={`${isPopup ? 'text-[14px] font-bold' : 'text-lg sm:text-xl font-extrabold'} bg-transparent border-b border-transparent hover:border-pink-400 focus:border-pink-400 focus:outline-none w-full min-w-0`}
                   style={{ color: theme.textColor }}
                   placeholder="Pony Name"
@@ -774,13 +798,11 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
               {mostRecentBadge && (() => {
                 const isAccepted = (pony.acceptedBadges || []).includes(mostRecentBadge.id);
                 const isInteractive = canPressBadge(mostRecentBadge);
-                const badgeVisual =
-                  mostRecentBadge.badgeIcon &&
-                  (mostRecentBadge.badgeIcon.startsWith('data:image') || mostRecentBadge.badgeIcon.startsWith('http')) ? (
-                    <img src={mostRecentBadge.badgeIcon} alt="" className="w-5 h-5 rounded object-cover" />
-                  ) : (
-                    mostRecentBadge.badgeIcon || '⭐'
-                  );
+                const badgeVisual = isSafeImageSrc(mostRecentBadge.badgeIcon) ? (
+                  <img src={sanitizeImageSrc(mostRecentBadge.badgeIcon)} alt="" className="w-5 h-5 rounded object-cover" />
+                ) : (
+                  mostRecentBadge.badgeIcon || '⭐'
+                );
 
                 if (!isInteractive) {
                   return (
@@ -890,8 +912,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-species"
                     name="species"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={profileDraft.species}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, species: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, species: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -911,8 +934,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-element"
                     name="element"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={profileDraft.element}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, element: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, element: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -932,8 +956,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-location"
                     name="location"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={profileDraft.location}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, location: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, location: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -953,8 +978,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-favoriteTreat"
                     name="favoriteTreat"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={profileDraft.favoriteTreat}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, favoriteTreat: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, favoriteTreat: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -974,8 +1000,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-hobby"
                     name="hobby"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={profileDraft.hobby}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, hobby: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, hobby: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -995,8 +1022,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-personality"
                     name="personality"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={profileDraft.personality}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, personality: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, personality: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -1016,8 +1044,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-magicalAffinity"
                     name="magicalAffinity"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={profileDraft.magicalAffinity}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, magicalAffinity: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, magicalAffinity: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -1037,8 +1066,9 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     id="pony-detail-cutieMark"
                     name="cutieMark"
                     type="text"
+                    maxLength={FIELD_LIMITS.cutieMark}
                     value={profileDraft.cutieMark}
-                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, cutieMark: e.target.value }))}
+                    onChange={(e) => setProfileDraft((prev) => ({ ...prev, cutieMark: sanitizeLiveInput(e.target.value, FIELD_LIMITS.cutieMark) }))}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     placeholder=""
@@ -1052,16 +1082,24 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
             {/* Backstory */}
             <div className="space-y-1 pt-1">
-              <label htmlFor="pony-detail-backstory" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
-                Backstory
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="pony-detail-backstory" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                  Backstory
+                </label>
+                {canEditProfileFields && (
+                  <span className="text-[10px] opacity-55" style={{ color: profileTheme.textColor }}>
+                    {profileDraft.backstory.length}/{FIELD_LIMITS.backstory}
+                  </span>
+                )}
+              </div>
               {canEditProfileFields ? (
                 <textarea
                   id="pony-detail-backstory"
                   name="backstory"
                   rows={2}
+                  maxLength={FIELD_LIMITS.backstory}
                   value={profileDraft.backstory}
-                  onChange={(e) => setProfileDraft((prev) => ({ ...prev, backstory: e.target.value }))}
+                  onChange={(e) => setProfileDraft((prev) => ({ ...prev, backstory: sanitizeLiveInput(e.target.value, FIELD_LIMITS.backstory, true) }))}
                   className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none resize-none`}
                   style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                   placeholder=""
@@ -1073,16 +1111,24 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
 
             {/* Notes - Inside Profile Details Container below Backstory */}
             <div className={`${isPopup ? 'space-y-0.5 pt-1.5' : 'space-y-1 pt-2'} border-t`} style={{ borderColor: effectiveBorderColor }}>
-              <label htmlFor="pony-detail-notes" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
-                Notes
-              </label>
+              <div className="flex items-center justify-between">
+                <label htmlFor="pony-detail-notes" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>
+                  Notes
+                </label>
+                {canEditProfileFields && (
+                  <span className="text-[10px] opacity-55" style={{ color: profileTheme.textColor }}>
+                    {profileDraft.notes.length}/{FIELD_LIMITS.notes}
+                  </span>
+                )}
+              </div>
               {canEditProfileFields ? (
                 <textarea
                   id="pony-detail-notes"
                   name="notes"
                   rows={2}
+                  maxLength={FIELD_LIMITS.notes}
                   value={profileDraft.notes}
-                  onChange={(e) => setProfileDraft((prev) => ({ ...prev, notes: e.target.value }))}
+                  onChange={(e) => setProfileDraft((prev) => ({ ...prev, notes: sanitizeLiveInput(e.target.value, FIELD_LIMITS.notes, true) }))}
                   placeholder=""
                   className={`w-full max-h-28 overflow-y-auto border ${isPopup ? 'rounded-[6px] p-1.5' : 'rounded-lg p-2.5'} text-xs focus:outline-none resize-y`}
                   style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
@@ -1225,9 +1271,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                 <div className="flex-1 min-w-[200px] relative">
                   <input
                     type="text"
+                    maxLength={FIELD_LIMITS.searchQuery}
                     value={ponySearchQuery}
                     onChange={(e) => {
-                      setPonySearchQuery(e.target.value);
+                      setPonySearchQuery(sanitizeLiveInput(e.target.value, FIELD_LIMITS.searchQuery));
                       setTargetPonyToConnect('');
                     }}
                     onFocus={() => setIsSearchFocused(true)}
@@ -1326,9 +1373,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-species"
                         name="secretSpecies"
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretSpecies}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretSpecies: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretSpecies: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1339,9 +1387,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-element"
                         name="secretElement"
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretElement}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretElement: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretElement: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1352,9 +1401,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-location"
                         name="secretLocation"
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretLocation}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretLocation: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretLocation: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1365,9 +1415,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-favoriteTreat"
                         name="secretFavoriteTreat"
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretFavoriteTreat}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretFavoriteTreat: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretFavoriteTreat: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1378,9 +1429,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-hobby"
                         name="secretHobby"
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretHobby}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretHobby: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretHobby: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1391,9 +1443,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-personality"
                         name="secretPersonality"
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretPersonality}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretPersonality: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretPersonality: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1404,9 +1457,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-magicalAffinity"
                         name="secretMagicalAffinity"
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretMagicalAffinity}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretMagicalAffinity: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretMagicalAffinity: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1418,9 +1472,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                         id="pony-detail-secret-cutieMark"
                         name="secretCutieMark"
                         type="text"
+                        maxLength={FIELD_LIMITS.cutieMark}
                         disabled={!canEditProfileFields}
                         value={profileDraft.secretCutieMark}
-                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretCutieMark: e.target.value }))}
+                        onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretCutieMark: sanitizeLiveInput(e.target.value, FIELD_LIMITS.cutieMark) }))}
                         className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none disabled:opacity-60`}
                         style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                       />
@@ -1428,28 +1483,44 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   </div>
 
                   <div className="space-y-1 pt-1">
-                    <label htmlFor="pony-detail-secret-backstory" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Backstory</label>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="pony-detail-secret-backstory" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Backstory</label>
+                      {canEditProfileFields && (
+                        <span className="text-[10px] opacity-55" style={{ color: profileTheme.textColor }}>
+                          {profileDraft.secretBackstory.length}/{FIELD_LIMITS.backstory}
+                        </span>
+                      )}
+                    </div>
                     <textarea
                       id="pony-detail-secret-backstory"
                       name="secretBackstory"
                       rows={2}
+                      maxLength={FIELD_LIMITS.backstory}
                       disabled={!canEditProfileFields}
                       value={profileDraft.secretBackstory}
-                      onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretBackstory: e.target.value }))}
+                      onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretBackstory: sanitizeLiveInput(e.target.value, FIELD_LIMITS.backstory, true) }))}
                       className={`w-full border ${isPopup ? 'rounded-[6px] px-2 py-1' : 'rounded-lg px-2.5 py-1.5'} text-xs focus:outline-none resize-none disabled:opacity-60`}
                       style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     />
                   </div>
 
                   <div className={`${isPopup ? 'space-y-0.5 pt-1.5' : 'space-y-1 pt-2'} border-t`} style={{ borderColor: effectiveBorderColor }}>
-                    <label htmlFor="pony-detail-secret-notes" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Notes</label>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="pony-detail-secret-notes" className="text-[10px] font-bold opacity-70 uppercase tracking-widest block" style={{ color: profileTheme.textColor }}>Secret Notes</label>
+                      {canEditProfileFields && (
+                        <span className="text-[10px] opacity-55" style={{ color: profileTheme.textColor }}>
+                          {profileDraft.secretNotes.length}/{FIELD_LIMITS.notes}
+                        </span>
+                      )}
+                    </div>
                     <textarea
                       id="pony-detail-secret-notes"
                       name="secretNotes"
                       rows={2}
+                      maxLength={FIELD_LIMITS.notes}
                       disabled={!canEditProfileFields}
                       value={profileDraft.secretNotes}
-                      onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretNotes: e.target.value }))}
+                      onChange={(e) => setProfileDraft((prev) => ({ ...prev, secretNotes: sanitizeLiveInput(e.target.value, FIELD_LIMITS.notes, true) }))}
                       className={`w-full max-h-28 overflow-y-auto border ${isPopup ? 'rounded-[6px] p-1.5' : 'rounded-lg p-2.5'} text-xs focus:outline-none resize-y disabled:opacity-60`}
                       style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: profileTheme.textColor }}
                     />
@@ -1557,6 +1628,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    setGiftErrorMsg(null);
                     setGiftInputAmount(50);
                     setGiftStep(1);
                     setIsGiftModalOpen(true);
@@ -1619,7 +1691,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                       min="0"
                       max="100"
                       value={pony.payoutPercentage || 0}
-                      onChange={(e) => onUpdatePayout?.(pony.id, Number(e.target.value))}
+                      onChange={(e) => onUpdatePayout?.(pony.id, clampFiniteNumber(e.target.value, 0, 100, 0))}
                       className={`w-16 border ${isPopup ? 'rounded-[5px]' : 'rounded'} px-1.5 py-0.5 text-right font-bold text-[11px] focus:outline-none`}
                       style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: theme.textColor }}
                     />
@@ -1633,7 +1705,7 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     max="100"
                     step="0.01"
                     value={pony.payoutPercentage || 0}
-                    onChange={(e) => onUpdatePayout?.(pony.id, Number(e.target.value))}
+                    onChange={(e) => onUpdatePayout?.(pony.id, clampFiniteNumber(e.target.value, 0, 100, 0))}
                     className="w-full h-1.5 rounded-lg appearance-none cursor-pointer bg-white/15"
                     style={{ accentColor: theme.buttonColor }}
                   />
@@ -1756,7 +1828,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                 </h3>
               </div>
               <button 
-                onClick={() => setIsGiftModalOpen(false)} 
+                onClick={() => {
+                  setGiftErrorMsg(null);
+                  setIsGiftModalOpen(false);
+                }} 
                 className={isPopup ? 'p-0.5 bg-transparent border-0 hover:opacity-75 cursor-pointer' : 'p-1 rounded-lg border hover:opacity-80 cursor-pointer'}
                 style={isPopup ? { color: theme.textColor } : { backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                 aria-label="Close"
@@ -1764,6 +1839,15 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {giftErrorMsg && (
+              <div
+                role="alert"
+                className={`border px-2.5 py-1.5 ${isPopup ? 'rounded-[6px]' : 'rounded-lg'} text-xs font-semibold bg-red-950/60 border-red-500/40 text-red-200`}
+              >
+                {giftErrorMsg}
+              </div>
+            )}
 
             {giftStep === 1 ? (
               <div className={isPopup ? 'space-y-2.5' : 'space-y-4'}>
@@ -1777,10 +1861,13 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                     name="giftAmount"
                     type="number"
                     min="1"
-                    max={viewerCurrentLove}
+                    max={Math.min(FIELD_LIMITS.loveAmountMax, Math.max(1, viewerCurrentLove))}
                     autoFocus
                     value={giftInputAmount}
-                    onChange={(e) => setGiftInputAmount(Math.max(1, Number(e.target.value) || 0))}
+                    onChange={(e) => {
+                      setGiftErrorMsg(null);
+                      setGiftInputAmount(clampFiniteNumber(e.target.value, 1, FIELD_LIMITS.loveAmountMax, 1));
+                    }}
                     className={`w-full border ${isPopup ? 'rounded-[6px] px-2.5 py-1.5 text-sm' : 'rounded-xl px-4 py-2.5 text-lg'} font-bold text-center focus:outline-none`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: theme.textColor }}
                   />
@@ -1792,7 +1879,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                 <div className={`flex justify-end ${isPopup ? 'gap-1.5 pt-1' : 'gap-2 pt-2'}`}>
                   <button
                     type="button"
-                    onClick={() => setIsGiftModalOpen(false)}
+                    onClick={() => {
+                      setGiftErrorMsg(null);
+                      setIsGiftModalOpen(false);
+                    }}
                     className={`${isPopup ? 'px-2.5 py-1 rounded-[6px] text-[11px] font-bold' : 'px-4 py-2 rounded-xl text-xs font-semibold'} hover:opacity-80 border cursor-pointer`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: theme.textColor }}
                   >
@@ -1801,7 +1891,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   <button
                     type="button"
                     disabled={giftInputAmount <= 0 || giftInputAmount > viewerCurrentLove}
-                    onClick={() => setGiftStep(2)}
+                    onClick={() => {
+                      setGiftErrorMsg(null);
+                      setGiftStep(2);
+                    }}
                     className={`${isPopup ? 'px-3 py-1 rounded-[6px] text-[11px]' : 'px-5 py-2 rounded-xl text-xs'} font-bold border transition-all cursor-pointer disabled:opacity-50`}
                     style={{ 
                       backgroundColor: theme.buttonColor, 
@@ -1830,7 +1923,10 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                 <div className={`flex justify-end ${isPopup ? 'gap-1.5 pt-1' : 'gap-2 pt-2'}`}>
                   <button
                     type="button"
-                    onClick={() => setGiftStep(1)}
+                    onClick={() => {
+                      setGiftErrorMsg(null);
+                      setGiftStep(1);
+                    }}
                     className={`${isPopup ? 'px-2.5 py-1 rounded-[6px] text-[11px] font-bold' : 'px-4 py-2 rounded-xl text-xs font-semibold'} hover:opacity-80 border cursor-pointer`}
                     style={{ backgroundColor: popupInputBg, borderColor: effectiveBorderColor, color: theme.textColor }}
                   >
@@ -1838,9 +1934,11 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      handleSendGift(giftInputAmount);
-                      setIsGiftModalOpen(false);
+                    onClick={async () => {
+                      const ok = await handleSendGift(giftInputAmount);
+                      if (ok) {
+                        setIsGiftModalOpen(false);
+                      }
                     }}
                     className={`${isPopup ? 'px-3 py-1 rounded-[6px] text-[11px]' : 'px-5 py-2 rounded-xl text-xs'} font-bold border transition-all cursor-pointer hover:opacity-90 shadow-lg`}
                     style={{ 
@@ -1889,18 +1987,24 @@ export const PonyDetailModal: React.FC<PonyDetailModalProps> = ({
         imageSrc={cropperRawImage}
         onClose={() => setCropperRawImage(null)}
         onCropComplete={(croppedDataUrl) => {
-          const nextDraft = { ...profileDraft, avatarIcon: croppedDataUrl };
+          const safeUrl = sanitizeImageSrc(croppedDataUrl);
+          if (!safeUrl) {
+            setProfileNotice('Invalid cropped image output.');
+            setCropperRawImage(null);
+            return;
+          }
+          const nextDraft = { ...profileDraft, avatarIcon: safeUrl };
           setProfileDraft(nextDraft);
           setCropperRawImage(null);
           if (canEditProfileFields) {
             const nextTimestamp = !isAdmin && isPonyOwner ? new Date().toISOString() : pony.lastProfileUpdateAt;
-            const updatedPony: PonyNode = {
+            const updatedPony = sanitizePonyPayload({
               ...pony,
               ...nextDraft,
-              name: (nextDraft.name || '').trim() || pony.name,
-              avatarIcon: croppedDataUrl,
+              name: sanitizeText(nextDraft.name, FIELD_LIMITS.ponyName) || pony.name,
+              avatarIcon: safeUrl,
               lastProfileUpdateAt: nextTimestamp,
-            };
+            }, pony.name);
             lastSyncedBaseRef.current = buildDraftFromPony(updatedPony);
             onUpdatePony(updatedPony);
             setNowMs(Date.now());

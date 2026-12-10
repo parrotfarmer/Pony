@@ -9,6 +9,7 @@ import {
 import { useSettings } from '../context/SettingsContext';
 import { X, Search, PieChart, Unlink } from 'lucide-react';
 import { PonyAvatar } from './PonyAvatar';
+import { FIELD_LIMITS, sanitizeLiveInput } from '../utils/inputValidation';
 
 interface ConnectedPoniesModalProps {
   isOpen: boolean;
@@ -81,12 +82,12 @@ export const ConnectedPoniesModal: React.FC<ConnectedPoniesModalProps> = ({
   const remainingAllocation = Math.max(0, allocatableCapacity - totalAllocated);
 
   const handleUpdateSplitAmount = (recipientId: string, newAmount: number) => {
-    if (!onUpdatePony) return;
+    if (!onUpdatePony || !Number.isFinite(newAmount)) return;
     const otherAllocations = currentSplits
       .filter(s => s.recipientId !== recipientId)
       .reduce((sum, s) => sum + s.amount, 0);
     const maxAllowed = Math.max(0, allocatableCapacity - otherAllocations);
-    const clampedAmount = Math.max(0, Math.min(maxAllowed, newAmount));
+    const clampedAmount = Math.max(0, Math.min(maxAllowed, Math.round(newAmount)));
 
     const updated = (pony.loveSplits || []).map(s =>
       s.recipientId === recipientId ? { ...s, amount: clampedAmount } : s
@@ -223,9 +224,10 @@ export const ConnectedPoniesModal: React.FC<ConnectedPoniesModalProps> = ({
                 id="connected-ponies-search"
                 name="connectedSearchQuery"
                 type="text"
+                maxLength={FIELD_LIMITS.searchQuery}
                 placeholder="Search connected ponies..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => setSearchQuery(sanitizeLiveInput(e.target.value, FIELD_LIMITS.searchQuery))}
                 aria-label="Search connected ponies"
                 className="w-full border rounded-xl pl-8 pr-8 py-1.5 text-xs focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}

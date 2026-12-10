@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCcw, Check, Move } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { cropAndScaleImage } from '../utils/imageUtils';
+import { sanitizeImageSrc } from '../utils/inputValidation';
 
 interface ImageCropperModalProps {
   isOpen: boolean;
@@ -32,10 +33,13 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
   const [dragStart, setDragStart] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [imgNaturalSize, setImgNaturalSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [cropError, setCropError] = useState<string | null>(null);
+  const safeImageSrc = sanitizeImageSrc(imageSrc);
 
   // Load natural dimensions when imageSrc changes
   useEffect(() => {
-    if (imageSrc) {
+    setCropError(null);
+    if (safeImageSrc) {
       const img = new Image();
       const onLoad = () => {
         setImgNaturalSize({
@@ -48,16 +52,17 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
       img.onload = onLoad;
       img.onerror = () => {
         console.error('Failed to load image in ImageCropperModal');
+        setCropError('Could not decode the selected image.');
         setImgNaturalSize({ width: 400, height: 400 });
       };
-      img.src = imageSrc;
+      img.src = safeImageSrc;
       if (img.complete && (img.naturalWidth > 0 || img.width > 0)) {
         onLoad();
       }
     }
-  }, [imageSrc]);
+  }, [safeImageSrc]);
 
-  if (!isOpen || !imageSrc) return null;
+  if (!isOpen || !safeImageSrc) return null;
 
   const handleMouseDown = (e: React.MouseEvent | React.TouchEvent) => {
     setIsDragging(true);
@@ -91,8 +96,9 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
   };
 
   const handleConfirmCrop = async () => {
-    if (!imageSrc || imgNaturalSize.width === 0) return;
+    if (!safeImageSrc || imgNaturalSize.width === 0) return;
     setIsProcessing(true);
+    setCropError(null);
 
     try {
       // Crop calculation based on 250px preview viewport
@@ -124,7 +130,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
       const cropH = Math.max(1, Math.min(imgNaturalSize.height - cropY, rawCropH));
 
       const croppedDataUrl = await cropAndScaleImage(
-        imageSrc,
+        safeImageSrc,
         {
           x: cropX,
           y: cropY,
@@ -139,7 +145,7 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
       onClose();
     } catch (err: any) {
       console.error('Failed to crop image:', err);
-      alert('Error cropping image: ' + (err?.message || 'Please try another image.'));
+      setCropError(err?.message || 'Error cropping image. Please try another image.');
     } finally {
       setIsProcessing(false);
     }
@@ -192,9 +198,15 @@ export const ImageCropperModal: React.FC<ImageCropperModalProps> = ({
             {/* Guide circle mask */}
             <div className="absolute inset-0 rounded-full border border-white/40 pointer-events-none z-10 shadow-[0_0_0_9999px_rgba(0,0,0,0.5)]" />
 
+            {cropError && (
+              <div role="alert" className="w-full px-3 py-2 rounded-lg border border-red-500/40 bg-red-950/60 text-red-200 text-xs font-medium text-center">
+                {cropError}
+              </div>
+            )}
+
             {/* Draggable & Scalable Image */}
             <img
-              src={imageSrc}
+              src={safeImageSrc}
               alt="Crop target"
               draggable={false}
               className="max-w-none transition-transform duration-75"

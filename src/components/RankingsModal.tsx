@@ -11,6 +11,7 @@ import {
 } from '../utils/calculations';
 import { X, Search } from 'lucide-react';
 import { PonyAvatar } from './PonyAvatar';
+import { FIELD_LIMITS, sanitizeLiveInput } from '../utils/inputValidation';
 
 interface RankingsModalProps {
   isOpen: boolean;
@@ -96,9 +97,10 @@ const RankingsModalContent: React.FC<RankingsModalProps> = ({
                     id="rankings-search-input"
                     name="rankingsSearchQuery"
                     type="text"
+                    maxLength={FIELD_LIMITS.searchQuery}
                     placeholder="Search ponies..."
                     value={flowsSearchQuery}
-                    onChange={(e) => setFlowsSearchQuery(e.target.value)}
+                    onChange={(e) => setFlowsSearchQuery(sanitizeLiveInput(e.target.value, FIELD_LIMITS.searchQuery))}
                     aria-label="Search ponies"
                     className="w-full border rounded-xl pl-8 pr-8 py-1.5 text-xs focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}

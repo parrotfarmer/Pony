@@ -6,6 +6,16 @@ import { useAuth } from '../context/AuthContext';
 import { BadgeSpecialPageModal } from './BadgeSpecialPageModal';
 import { resizeImageToMax } from '../utils/imageUtils';
 import { getSortedStatuses } from '../utils/calculations';
+import {
+  FIELD_LIMITS,
+  clampFiniteNumber,
+  isSafeImageSrc,
+  sanitizeAvatarIcon,
+  sanitizeCssColor,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizeText,
+} from '../utils/inputValidation';
 
 export type StoreBorderItem = {
   id: string;
@@ -269,19 +279,22 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
 
   // Admin: Add New Profile Border to Store
   const handleAdminAddBorder = () => {
-    if (!newBorderName.trim()) return;
+    const cleanName = sanitizeText(newBorderName, FIELD_LIMITS.shortField);
+    if (!cleanName) return;
+    const safeColor = sanitizeCssColor(newBorderColor, '#ec4899');
     const newBorder: StoreBorderItem = {
       id: `custom-border-${Date.now()}`,
-      name: newBorderName.trim(),
-      price: Math.max(0, Number(newBorderPrice) || 0),
-      icon: newBorderIcon || '🌟',
-      borderColor: newBorderColor || '#ec4899',
-      glowColor: newBorderColor || '#ec4899',
+      name: cleanName,
+      price: clampFiniteNumber(newBorderPrice, 0, FIELD_LIMITS.loveAmountMax, 0),
+      icon: sanitizeAvatarIcon(newBorderIcon, '🌟'),
+      borderColor: safeColor,
+      glowColor: safeColor,
     };
 
     void addStoreBorder(newBorder);
 
     setNewBorderName('');
+    setNewBorderIcon('🌟');
     setShowAddBorderForm(false);
   };
 
@@ -312,8 +325,8 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 title={`Preview: ${selectedBorderForPreview.name}`}
               >
-                {pony.avatarIcon && (pony.avatarIcon.startsWith('data:image') || pony.avatarIcon.startsWith('http')) ? (
-                  <img src={pony.avatarIcon} alt="" className="w-full h-full object-cover rounded-lg" />
+                {isSafeImageSrc(pony.avatarIcon) ? (
+                  <img src={sanitizeImageSrc(pony.avatarIcon)} alt="" className="w-full h-full object-cover rounded-lg" />
                 ) : (
                   <span>{pony.avatarIcon || '🦄'}</span>
                 )}
@@ -435,8 +448,8 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                       className="w-9 h-9 rounded-xl flex items-center justify-center text-lg flex-shrink-0 border font-bold overflow-hidden"
                       style={{ backgroundColor: `${s.color}25`, borderColor: `${s.color}60` }}
                     >
-                      {s.badgeIcon && (s.badgeIcon.startsWith('data:image') || s.badgeIcon.startsWith('http')) ? (
-                        <img src={s.badgeIcon} alt="" className="w-full h-full object-cover" />
+                      {isSafeImageSrc(s.badgeIcon) ? (
+                        <img src={sanitizeImageSrc(s.badgeIcon)} alt="" className="w-full h-full object-cover" />
                       ) : (
                         s.badgeIcon || '⭐'
                       )}
@@ -531,9 +544,10 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                           id="store-new-border-name"
                           name="storeNewBorderName"
                           type="text"
+                          maxLength={FIELD_LIMITS.shortField}
                           placeholder="Border Name"
                           value={newBorderName}
-                          onChange={(e) => setNewBorderName(e.target.value)}
+                          onChange={(e) => setNewBorderName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                           aria-label="Border Name"
                           className="w-full border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
                           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -545,9 +559,11 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                           id="store-new-border-price"
                           name="storeNewBorderPrice"
                           type="number"
+                          min="0"
+                          max={FIELD_LIMITS.loveAmountMax}
                           placeholder="Price (Love)"
                           value={newBorderPrice}
-                          onChange={(e) => setNewBorderPrice(Number(e.target.value))}
+                          onChange={(e) => setNewBorderPrice(clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.loveAmountMax, 0))}
                           aria-label="Price in Love"
                           className="w-full border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
                           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -559,9 +575,11 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                           id="store-new-border-icon"
                           name="storeNewBorderIcon"
                           type="text"
+                          maxLength={FIELD_LIMITS.emoticon}
                           placeholder="Icon (Emoji)"
-                          value={newBorderIcon && newBorderIcon.startsWith('data:image') ? '🖼️' : newBorderIcon}
-                          onChange={(e) => setNewBorderIcon(e.target.value)}
+                          value={isSafeImageSrc(newBorderIcon) ? '🖼️' : newBorderIcon}
+                          disabled={isSafeImageSrc(newBorderIcon)}
+                          onChange={(e) => setNewBorderIcon(sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon))}
                           aria-label="Icon Emoji"
                           className="flex-1 border rounded-lg px-2.5 py-1 text-xs focus:outline-none"
                           style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -571,16 +589,23 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                             id="store-new-border-file"
                             name="storeNewBorderFile"
                             type="file"
-                            accept="image/*"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
                             className="hidden"
                             onChange={async (e) => {
                               const file = e.target.files?.[0];
+                              e.target.value = '';
                               if (file) {
                                 try {
                                   const resized = await resizeImageToMax(file, 400, 400);
-                                  setNewBorderIcon(resized);
-                                } catch (err) {
+                                  const safeUrl = sanitizeImageSrc(resized);
+                                  if (!safeUrl) {
+                                    setPurchaseError('Invalid or unsupported image file.');
+                                    return;
+                                  }
+                                  setNewBorderIcon(safeUrl);
+                                } catch (err: any) {
                                   console.error(err);
+                                  setPurchaseError(err?.message || 'Could not load selected image.');
                                 }
                               }
                             }}
@@ -648,8 +673,8 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                       className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0 border-2 font-bold shadow-lg overflow-hidden transition-transform ${selectedBorderForPreview?.id === b.id ? 'scale-110 ring-2 ring-white/20' : 'group-hover:scale-105'}`}
                       style={{ borderColor: effectiveBorderColor, backgroundColor: `${theme.borderColor}20` }}
                     >
-                      {b.icon && (b.icon.startsWith('data:image') || b.icon.startsWith('http')) ? (
-                        <img src={b.icon} alt={b.name} className="w-full h-full object-cover" />
+                      {isSafeImageSrc(b.icon) ? (
+                        <img src={sanitizeImageSrc(b.icon)} alt={b.name} className="w-full h-full object-cover" />
                       ) : (
                         b.icon
                       )}
@@ -733,9 +758,10 @@ export const StatusStoreModal: React.FC<StatusStoreModalProps> = ({
                           type="number"
                           step="50"
                           min="0"
+                          max={FIELD_LIMITS.loveAmountMax}
                           value={price}
                           onChange={(e) => {
-                            const nextPrice = Math.max(0, Number(e.target.value) || 0);
+                            const nextPrice = clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.loveAmountMax, 0);
                             updateAdminSettings({
                               perkPrices: {
                                 ...(adminSettings.perkPrices || {}),

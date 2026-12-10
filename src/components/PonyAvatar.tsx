@@ -1,6 +1,7 @@
 import React from 'react';
 import { PonyNode } from '../types/pony';
 import { ThemeSettings, useSettings } from '../context/SettingsContext';
+import { sanitizeCssColor, sanitizeImageSrc } from '../utils/inputValidation';
 
 interface PonyAvatarProps {
   pony: PonyNode;
@@ -21,7 +22,10 @@ export const PonyAvatar: React.FC<PonyAvatarProps> = React.memo(({
   const allowBorders = adminSettings.allowProfileBorders !== false;
   const liveAnimationsEnabled = Boolean(adminSettings.allowLiveFlowAnimations);
   const equippedBorder = allowBorders ? pony.customData?.equippedBorder : undefined;
-  const borderEffectColor = theme.rainbowGlowColor || theme.borderEffectColor || pony.customData?.borderEffectColor || pony.profileBorderColor || theme.borderColor;
+  const borderEffectColor = sanitizeCssColor(
+    theme.rainbowGlowColor || theme.borderEffectColor || pony.customData?.borderEffectColor || pony.profileBorderColor || theme.borderColor,
+    '#ec4899'
+  );
   
   const sizeClasses = {
     xs: 'w-5 h-5 text-[10px] rounded-md',
@@ -51,7 +55,7 @@ export const PonyAvatar: React.FC<PonyAvatarProps> = React.memo(({
     : '';
 
   const baseBorder = showBorder ? (theme.transparentAllBorders ? 'border-transparent' : 'border') : 'border-0';
-  const baseBorderColor = pony.profileBorderColor || theme.borderColor;
+  const baseBorderColor = sanitizeCssColor(pony.profileBorderColor || theme.borderColor, '#a855f7');
 
   const getCustomStyle = () => {
     if (!showBorder || !equippedBorder) {
@@ -73,9 +77,8 @@ export const PonyAvatar: React.FC<PonyAvatarProps> = React.memo(({
     };
   };
 
-  const isImageAvatar = Boolean(
-    pony.avatarIcon && (pony.avatarIcon.startsWith('data:image') || pony.avatarIcon.startsWith('http'))
-  );
+  const safeAvatarSrc = sanitizeImageSrc(pony.avatarIcon);
+  const isImageAvatar = Boolean(safeAvatarSrc);
   const iconText = pony.avatarIcon || '🦄';
   const codePointCount = [...iconText].length;
   const isMultiChar = !isImageAvatar && codePointCount >= 2;
@@ -95,7 +98,7 @@ export const PonyAvatar: React.FC<PonyAvatarProps> = React.memo(({
       style={getCustomStyle()}
     >
       {isImageAvatar ? (
-        <img src={pony.avatarIcon} alt={pony.name} decoding="async" className="w-full h-full object-cover" />
+        <img src={safeAvatarSrc} alt={pony.name} decoding="async" className="w-full h-full object-cover" />
       ) : (
         <span
           className={`leading-none select-none text-center whitespace-nowrap font-bold ${isMultiChar ? emoticonSizeMap[size] : ''}`}

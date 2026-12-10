@@ -19,6 +19,7 @@ import {
 import { AdminConfirmModal } from './AdminConfirmModal';
 import { PonyAvatar } from './PonyAvatar';
 import { useSettings } from '../context/SettingsContext';
+import { sanitizeCssColor, sanitizeImageSrc, toSafeCssUrl } from '../utils/inputValidation';
 
 interface NetworkWebProps {
   ponies: PonyNode[];
@@ -1558,18 +1559,21 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
           transform={`translate(${transformRef.current.x}, ${transformRef.current.y}) scale(${transformRef.current.scale})`}
         >
           {/* MAP BACKGROUND IMAGE - Anchored to coordinate system */}
-          {theme.networkBgImage && (
-            <image
-              href={theme.networkBgImage}
-              x="-1500"
-              y="-1000"
-              width="3000"
-              height="2000"
-              preserveAspectRatio="xMidYMid slice"
-              opacity="0.85"
-              className="pointer-events-none"
-            />
-          )}
+          {(() => {
+            const safeNetworkBgHref = sanitizeImageSrc(theme.networkBgImage);
+            return safeNetworkBgHref ? (
+              <image
+                href={safeNetworkBgHref}
+                x="-1500"
+                y="-1000"
+                width="3000"
+                height="2000"
+                preserveAspectRatio="xMidYMid slice"
+                opacity="0.85"
+                className="pointer-events-none"
+              />
+            ) : null;
+          })()}
 
           {/* DIRECTED LOVE FLOW SPLIT BEAMS */}
           {flowBeamGeometries.map((b) => {
@@ -1831,18 +1835,20 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                 />
 
                 {/* Avatar Icon (Image or Emoji/Emoticon) */}
-                {pony.avatarIcon && (pony.avatarIcon.startsWith('data:image') || pony.avatarIcon.startsWith('http')) ? (
+                {(() => {
+                  const safeAvatarHref = sanitizeImageSrc(pony.avatarIcon);
+                  return safeAvatarHref ? (
                   <image
                     x={-radius + 2}
                     y={-radius + 2}
                     width={(radius - 2) * 2}
                     height={(radius - 2) * 2}
-                    href={pony.avatarIcon}
+                    href={safeAvatarHref}
                     clipPath={`url(#clip-r-${Math.min(46, Math.max(30, radius))})`}
                     preserveAspectRatio="xMidYMid slice"
                     className="select-none pointer-events-none"
                   />
-                ) : (
+                  ) : (
                   (() => {
                     const iconStr = pony.avatarIcon || '💖';
                     const codeLen = [...iconStr].length;
@@ -1862,7 +1868,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                       </text>
                     );
                   })()
-                )}
+                  );
+                })()}
 
                 {/* Name Label Badge (Clicking directly opens profile modal) */}
                 <g 
@@ -1931,26 +1938,33 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
       </svg>
 
       {/* FLOATING SELECTED PONY INSPECTOR CARD */}
-      {singleSelectedPony && (
+      {singleSelectedPony && (() => {
+        const selectedBgCss = singleSelectedPony.profileBgImage ? toSafeCssUrl(singleSelectedPony.profileBgImage) : undefined;
+        const selectedBorderColor = theme.transparentAllBorders
+          ? 'transparent'
+          : sanitizeCssColor(singleSelectedPony.profileBorderColor || theme.borderColor, theme.borderColor);
+        const selectedTextColor = sanitizeCssColor(singleSelectedPony.profileTextColor || theme.textColor, theme.textColor);
+        const selectedAvatarSrc = sanitizeImageSrc(singleSelectedPony.avatarIcon);
+        return (
         <div 
           className="absolute bottom-3 left-3 sm:bottom-4 sm:left-4 z-20 w-80 max-w-[calc(100vw-24px)] border rounded-2xl p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-2 text-xs theme-border-hover overflow-hidden transition-colors"
           style={{ 
-            borderColor: theme.transparentAllBorders ? 'transparent' : (singleSelectedPony.profileBorderColor || theme.borderColor),
+            borderColor: selectedBorderColor,
             backgroundColor: theme.bgColor,
           }}
         >
-          {singleSelectedPony.profileBgImage && (
+          {selectedBgCss && (
             <div 
               className="absolute inset-0 z-0 opacity-30 pointer-events-none"
               style={{ 
-                backgroundImage: `url(${singleSelectedPony.profileBgImage})`,
+                backgroundImage: selectedBgCss,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }}
             />
           )}
           
-          <div className="relative z-10 flex items-center justify-between pb-2.5 border-b" style={{ borderColor: theme.transparentAllBorders ? 'transparent' : (singleSelectedPony.profileBorderColor || theme.borderColor) }}>
+          <div className="relative z-10 flex items-center justify-between pb-2.5 border-b" style={{ borderColor: selectedBorderColor }}>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -1958,9 +1972,9 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                 className="cursor-pointer hover:scale-105 transition-transform shrink-0"
                 title={`Open ${singleSelectedPony.name}'s profile`}
               >
-                {singleSelectedPony.avatarIcon && (singleSelectedPony.avatarIcon.startsWith('data:image') || singleSelectedPony.avatarIcon.startsWith('http')) ? (
+                {selectedAvatarSrc ? (
                   <img 
-                    src={singleSelectedPony.avatarIcon} 
+                    src={selectedAvatarSrc} 
                     alt={singleSelectedPony.name} 
                     className="w-10 h-10 rounded-xl border object-cover shadow-lg"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
@@ -1974,7 +1988,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                   <button 
                     onClick={() => onOpenFullDetailModal(singleSelectedPony.id)}
                     className="text-sm block leading-tight font-bold hover:underline transition-colors text-left cursor-pointer"
-                    style={{ color: singleSelectedPony.profileTextColor || theme.textColor }}
+                    style={{ color: selectedTextColor }}
                   >
                     {singleSelectedPony.name}
                   </button>
@@ -1987,13 +2001,13 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                 onSelectPony(null);
               }}
               className="hover:opacity-100 opacity-60 p-1 rounded-lg hover:bg-white/10 cursor-pointer"
-              style={{ color: singleSelectedPony.profileTextColor || theme.textColor }}
+              style={{ color: selectedTextColor }}
             >
               ✕
             </button>
           </div>
 
-          <div className="relative z-10 mt-2.5 space-y-1.5" style={{ color: singleSelectedPony.profileTextColor || theme.textColor }}>
+          <div className="relative z-10 mt-2.5 space-y-1.5" style={{ color: selectedTextColor }}>
             <div className="flex justify-between items-center text-[11px]">
               <span className="opacity-70">Total Overall Love:</span>
               <strong className="font-bold">
@@ -2009,7 +2023,7 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
             </div>
           </div>
 
-          <div className="relative z-10 mt-3 pt-2.5 border-t flex items-center gap-1.5" style={{ borderColor: theme.transparentAllBorders ? 'transparent' : (singleSelectedPony.profileBorderColor || theme.borderColor) }}>
+          <div className="relative z-10 mt-3 pt-2.5 border-t flex items-center gap-1.5" style={{ borderColor: selectedBorderColor }}>
             <button
               onClick={() => onOpenFullDetailModal(singleSelectedPony.id)}
               className="flex-1 py-1.5 px-2 rounded-xl font-bold text-xs flex items-center justify-center shadow-md transition-all border cursor-pointer theme-border-hover"
@@ -2070,7 +2084,8 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
             })()}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* RIGHT-CLICK CONTEXT MENU */}
       {contextMenu.visible && (
@@ -2095,11 +2110,14 @@ export const NetworkWeb: React.FC<NetworkWebProps> = ({
                   className="w-5 h-5 rounded flex items-center justify-center shrink-0 overflow-hidden border"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                 >
-                  {contextPony.avatarIcon && (contextPony.avatarIcon.startsWith('data:image') || contextPony.avatarIcon.startsWith('http')) ? (
-                    <img src={contextPony.avatarIcon} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    contextPony.avatarIcon
-                  )}
+                  {(() => {
+                    const contextAvatarSrc = sanitizeImageSrc(contextPony.avatarIcon);
+                    return contextAvatarSrc ? (
+                      <img src={contextAvatarSrc} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      contextPony.avatarIcon
+                    );
+                  })()}
                 </span>
                 <span className="truncate">{contextPony.name}</span>
               </div>

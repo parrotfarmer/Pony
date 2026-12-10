@@ -17,6 +17,15 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { SpeciesOption, ElementOption, LocationOption } from '../types/pony';
 import { useAuth } from './AuthContext';
 import { stripUndefined, sanitizeFirestoreId } from '../utils/firestoreHelpers';
+import {
+  FIELD_LIMITS,
+  clampFiniteNumber,
+  isValidCssColor,
+  sanitizeAvatarIcon,
+  sanitizeCssColor,
+  sanitizeImageSrc,
+  sanitizeText,
+} from '../utils/inputValidation';
 
 export interface ThemeSettings {
   networkBgImage: string;
@@ -257,6 +266,82 @@ function readLocalJson<T>(key: string, fallback: T): T {
   return fallback;
 }
 
+function sanitizeThemeSettings(
+  partial: Partial<ThemeSettings> | undefined,
+  base: ThemeSettings = DEFAULT_THEME
+): ThemeSettings {
+  const merged: ThemeSettings = { ...base, ...(partial || {}) };
+  const optColor = (val: unknown, fallback?: string): string | undefined => {
+    if (typeof val !== 'string' || !val.trim()) return fallback;
+    return isValidCssColor(val) ? val.trim() : fallback;
+  };
+  return {
+    ...merged,
+    networkBgImage: sanitizeImageSrc(merged.networkBgImage),
+    bgColor: sanitizeCssColor(merged.bgColor, base.bgColor),
+    textColor: sanitizeCssColor(merged.textColor, base.textColor),
+    borderColor: sanitizeCssColor(merged.borderColor, base.borderColor),
+    borderHoverColor: sanitizeCssColor(merged.borderHoverColor, base.borderHoverColor),
+    buttonColor: sanitizeCssColor(merged.buttonColor, base.buttonColor),
+    buttonTextColor: sanitizeCssColor(merged.buttonTextColor, base.buttonTextColor),
+    transparentMapBorder: Boolean(merged.transparentMapBorder),
+    transparentAllBorders: Boolean(merged.transparentAllBorders),
+    graphCumulativeColor: sanitizeCssColor(merged.graphCumulativeColor, base.graphCumulativeColor),
+    graphDailyColor: sanitizeCssColor(merged.graphDailyColor, base.graphDailyColor),
+    graphMagicalColor: sanitizeCssColor(merged.graphMagicalColor, base.graphMagicalColor),
+    graphGridColor: sanitizeCssColor(merged.graphGridColor, base.graphGridColor),
+    connectionLineColor: optColor(merged.connectionLineColor, base.connectionLineColor),
+    loveChannelColor: optColor(merged.loveChannelColor, base.loveChannelColor),
+    friendshipColor: optColor(merged.friendshipColor, base.friendshipColor),
+    sisterhoodColor: optColor(merged.sisterhoodColor, base.sisterhoodColor),
+    magicalResonanceColor: optColor(merged.magicalResonanceColor, base.magicalResonanceColor),
+    hiveNexusColor: optColor(merged.hiveNexusColor, base.hiveNexusColor),
+    brotherhoodColor: optColor(merged.brotherhoodColor, base.brotherhoodColor),
+    customConnectionColor: optColor(merged.customConnectionColor, base.customConnectionColor),
+    borderEffectColor: optColor(merged.borderEffectColor, base.borderEffectColor),
+    rainbowGlowColor: optColor(merged.rainbowGlowColor, base.rainbowGlowColor),
+    bookmarkletBgOpacity: clampFiniteNumber(merged.bookmarkletBgOpacity, 0.1, 1, 1),
+    bookmarkletTransparentBorders: Boolean(merged.bookmarkletTransparentBorders),
+  };
+}
+
+function sanitizeAdminSettings(
+  partial: Partial<AdminAppSettings> | undefined,
+  base: AdminAppSettings = DEFAULT_ADMIN_SETTINGS
+): AdminAppSettings {
+  const merged = { ...base, ...(partial || {}) };
+  const nextPrices: Record<string, number> = { ...DEFAULT_ADMIN_SETTINGS.perkPrices };
+  if (merged.perkPrices && typeof merged.perkPrices === 'object') {
+    for (const [k, v] of Object.entries(merged.perkPrices)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      const cleanKey = sanitizeText(k, 40, { trim: true });
+      if (!cleanKey) continue;
+      nextPrices[cleanKey] = clampFiniteNumber(v, 0, FIELD_LIMITS.loveAmountMax, nextPrices[cleanKey] ?? 500);
+    }
+  }
+  return {
+    ...merged,
+    profileUpdateCooldownHours: clampFiniteNumber(merged.profileUpdateCooldownHours, 0, FIELD_LIMITS.cooldownHoursMax, 24),
+    maxPoniesPerUser: clampFiniteNumber(merged.maxPoniesPerUser, 1, FIELD_LIMITS.maxPoniesPerUserMax, 1),
+    websiteBgImage: sanitizeImageSrc(merged.websiteBgImage),
+    perkPrices: nextPrices,
+  };
+}
+
+function sanitizeStoreBorder(item: StoreBorderCatalogItem): StoreBorderCatalogItem {
+  const safeId = sanitizeFirestoreId(item.id, 'border');
+  return {
+    ...item,
+    id: safeId,
+    name: sanitizeText(item.name, FIELD_LIMITS.shortField, { trim: true }) || 'Border',
+    price: clampFiniteNumber(item.price, 0, FIELD_LIMITS.loveAmountMax, 500),
+    icon: sanitizeAvatarIcon(item.icon, '✨'),
+    ...(item.borderColor ? { borderColor: sanitizeCssColor(item.borderColor, '#ec4899') } : {}),
+    ...(item.glowColor ? { glowColor: sanitizeCssColor(item.glowColor, '#ec4899') } : {}),
+    ...(item.description !== undefined ? { description: sanitizeText(item.description, 200, { trim: true }) } : {}),
+  };
+}
+
 function parsePopupBookmarkletThemeFromLocation(): Partial<ThemeSettings> | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -331,19 +416,18 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [loading, setLoading] = useState(() => !initialTaxonomies);
   const { user, loading: authLoading, isAdmin } = useAuth();
 
-  const [adminSettings, setAdminSettings] = useState<AdminAppSettings>(() => ({
-    ...DEFAULT_ADMIN_SETTINGS,
-    ...readLocalJson<Partial<AdminAppSettings>>(STORAGE_KEY_ADMIN_SETTINGS, {}),
-  }));
+  const [adminSettings, setAdminSettings] = useState<AdminAppSettings>(() =>
+    sanitizeAdminSettings(readLocalJson<Partial<AdminAppSettings>>(STORAGE_KEY_ADMIN_SETTINGS, {}))
+  );
 
   const [storeBorders, setStoreBorders] = useState<StoreBorderCatalogItem[]>(() => {
     const cached = readLocalJson<{ items: StoreBorderCatalogItem[]; cachedAt?: number } | StoreBorderCatalogItem[]>(
       STORAGE_KEY_BORDERS_CACHE,
       DEFAULT_STORE_BORDERS
     );
-    if (Array.isArray(cached) && cached.length > 0) return cached;
+    if (Array.isArray(cached) && cached.length > 0) return cached.map(sanitizeStoreBorder);
     if (!Array.isArray(cached) && Array.isArray(cached?.items) && cached.items.length > 0) {
-      return cached.items;
+      return cached.items.map(sanitizeStoreBorder);
     }
     return DEFAULT_STORE_BORDERS;
   });
@@ -352,18 +436,24 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     parsePopupBookmarkletThemeFromLocation()
   );
 
-  const [theme, setTheme] = useState<ThemeSettings>(() => ({
-    ...DEFAULT_THEME,
-    ...readLocalJson<Partial<ThemeSettings>>('pony_network_custom_theme_v1', {}),
-  }));
+  const [theme, setTheme] = useState<ThemeSettings>(() =>
+    sanitizeThemeSettings(readLocalJson<Partial<ThemeSettings>>('pony_network_custom_theme_v1', {}))
+  );
 
   const effectiveTheme: ThemeSettings = popupBookmarkletTheme
-    ? { ...theme, ...popupBookmarkletTheme }
+    ? sanitizeThemeSettings(popupBookmarkletTheme, theme)
     : theme;
 
-  const [savedThemes, setSavedThemes] = useState<SavedTheme[]>(() =>
-    readLocalJson<SavedTheme[]>('pony_network_saved_themes_v1', [])
-  );
+  const [savedThemes, setSavedThemes] = useState<SavedTheme[]>(() => {
+    const raw = readLocalJson<SavedTheme[]>('pony_network_saved_themes_v1', []);
+    return Array.isArray(raw)
+      ? raw.slice(0, 25).map((st) => ({
+          id: sanitizeFirestoreId(st?.id || 'theme', 'theme'),
+          name: sanitizeText(st?.name, FIELD_LIMITS.themeName, { trim: true }) || 'Saved Theme',
+          theme: sanitizeThemeSettings(st?.theme),
+        }))
+      : [];
+  });
 
   const [unlockedBorders, setUnlockedBorders] = useState<string[]>(() =>
     readLocalJson<string[]>('unlocked_borders', [])
@@ -576,7 +666,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       (snap) => {
         if (snap.exists()) {
           const data = snap.data() as Partial<AdminAppSettings>;
-          const merged: AdminAppSettings = { ...DEFAULT_ADMIN_SETTINGS, ...data };
+          const merged = sanitizeAdminSettings(data);
           setAdminSettings(merged);
           try {
             localStorage.setItem(STORAGE_KEY_ADMIN_SETTINGS, JSON.stringify(merged));
@@ -593,7 +683,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       (snap) => {
         if (!snap.empty) {
           const items = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() } as StoreBorderCatalogItem))
+            .map((d) => sanitizeStoreBorder({ id: d.id, ...d.data() } as StoreBorderCatalogItem))
             .sort((a, b) => (a.price || 0) - (b.price || 0) || (a.name || '').localeCompare(b.name || ''));
           setStoreBorders(items);
           try {
@@ -752,7 +842,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         const data = snap.data() as UserSettingsDoc;
         if (data.theme) {
-          const mergedTheme = { ...DEFAULT_THEME, ...data.theme };
+          const mergedTheme = sanitizeThemeSettings(data.theme);
           setTheme(mergedTheme);
           try {
             localStorage.setItem('pony_network_custom_theme_v1', JSON.stringify(mergedTheme));
@@ -765,9 +855,14 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         if (Array.isArray(data.savedThemes)) {
-          setSavedThemes(data.savedThemes);
+          const cleanSaved = data.savedThemes.slice(0, 25).map((st) => ({
+            id: sanitizeFirestoreId(st?.id || 'theme', 'theme'),
+            name: sanitizeText(st?.name, FIELD_LIMITS.themeName, { trim: true }) || 'Saved Theme',
+            theme: sanitizeThemeSettings(st?.theme),
+          }));
+          setSavedThemes(cleanSaved);
           try {
-            localStorage.setItem('pony_network_saved_themes_v1', JSON.stringify(data.savedThemes));
+            localStorage.setItem('pony_network_saved_themes_v1', JSON.stringify(cleanSaved));
           } catch {}
         } else {
           setSavedThemes([]);
@@ -857,7 +952,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateAdminSettings = async (partial: Partial<AdminAppSettings>) => {
     if (!isAdmin) return;
-    const nextSettings: AdminAppSettings = { ...adminSettings, ...partial };
+    const nextSettings = sanitizeAdminSettings(partial, adminSettings);
     setAdminSettings(nextSettings);
     try {
       localStorage.setItem(STORAGE_KEY_ADMIN_SETTINGS, JSON.stringify(nextSettings));
@@ -881,8 +976,8 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addStoreBorder = async (item: StoreBorderCatalogItem) => {
     if (!isAdmin) return;
-    const safeId = sanitizeFirestoreId(item.id, 'border');
-    const cleanItem: StoreBorderCatalogItem = { ...item, id: safeId };
+    const cleanItem = sanitizeStoreBorder(item);
+    const safeId = cleanItem.id;
     const next = [...storeBorders.filter((b) => b.id !== safeId), cleanItem];
     setStoreBorders(next);
     try {
@@ -899,7 +994,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!isAdmin) return;
     const existingItem = storeBorders.find((b) => b.id === id);
     if (!existingItem) return;
-    const updatedItem = { ...existingItem, ...partial, id };
+    const updatedItem = sanitizeStoreBorder({ ...existingItem, ...partial, id });
     const next = storeBorders.map((b) => (b.id === id ? updatedItem : b));
     setStoreBorders(next);
     try {
@@ -928,10 +1023,12 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addSpecies = async (name: string) => {
     if (!isAdmin) return;
+    const cleanName = sanitizeText(name, FIELD_LIMITS.shortField, { trim: true });
+    if (!cleanName) return;
     try {
       const createdAt = new Date().toISOString();
-      const docRef = await addDoc(collection(db, 'species'), { name, createdAt });
-      const next = [...speciesOptions, { id: docRef.id, name } as SpeciesOption].sort((a, b) => a.name.localeCompare(b.name));
+      const docRef = await addDoc(collection(db, 'species'), { name: cleanName, createdAt });
+      const next = [...speciesOptions, { id: docRef.id, name: cleanName } as SpeciesOption].sort((a, b) => a.name.localeCompare(b.name));
       setSpeciesOptions(next);
       writeCachedTaxonomies(next, elementOptions, locationOptions);
     } catch (err) {
@@ -941,10 +1038,12 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addElement = async (name: string) => {
     if (!isAdmin) return;
+    const cleanName = sanitizeText(name, FIELD_LIMITS.shortField, { trim: true });
+    if (!cleanName) return;
     try {
       const createdAt = new Date().toISOString();
-      const docRef = await addDoc(collection(db, 'elements'), { name, createdAt });
-      const next = [...elementOptions, { id: docRef.id, name } as ElementOption].sort((a, b) => a.name.localeCompare(b.name));
+      const docRef = await addDoc(collection(db, 'elements'), { name: cleanName, createdAt });
+      const next = [...elementOptions, { id: docRef.id, name: cleanName } as ElementOption].sort((a, b) => a.name.localeCompare(b.name));
       setElementOptions(next);
       writeCachedTaxonomies(speciesOptions, next, locationOptions);
     } catch (err) {
@@ -954,10 +1053,13 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const addLocation = async (name: string, code?: string) => {
     if (!isAdmin) return;
+    const cleanName = sanitizeText(name, FIELD_LIMITS.shortField, { trim: true });
+    const cleanCode = sanitizeText(code || '', 12, { trim: true }).toUpperCase();
+    if (!cleanName) return;
     try {
       const createdAt = new Date().toISOString();
-      const docRef = await addDoc(collection(db, 'locations'), { name, code: code || '', createdAt });
-      const next = [...locationOptions, { id: docRef.id, name, code: code || '' } as LocationOption].sort((a, b) => a.name.localeCompare(b.name));
+      const docRef = await addDoc(collection(db, 'locations'), { name: cleanName, code: cleanCode, createdAt });
+      const next = [...locationOptions, { id: docRef.id, name: cleanName, code: cleanCode } as LocationOption].sort((a, b) => a.name.localeCompare(b.name));
       setLocationOptions(next);
       writeCachedTaxonomies(speciesOptions, elementOptions, next);
     } catch (err) {
@@ -1030,7 +1132,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateTheme = (newTheme: Partial<ThemeSettings>) => {
     setTheme((prev) => {
-      const next = { ...prev, ...newTheme };
+      const next = sanitizeThemeSettings(newTheme, prev);
       queueUserSettingsSync({ theme: next });
       return next;
     });
@@ -1042,13 +1144,14 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const saveCurrentTheme = (name: string) => {
-    if (!name.trim()) return;
+    const cleanName = sanitizeText(name, FIELD_LIMITS.themeName, { trim: true });
+    if (!cleanName) return;
     const newSaved: SavedTheme = {
       id: `theme-${Date.now()}`,
-      name: name.trim(),
-      theme: { ...theme },
+      name: cleanName,
+      theme: sanitizeThemeSettings(theme),
     };
-    const updated = [...savedThemes, newSaved];
+    const updated = [...savedThemes.slice(-24), newSaved];
     setSavedThemes(updated);
     try {
       localStorage.setItem('pony_network_saved_themes_v1', JSON.stringify(updated));
@@ -1066,7 +1169,7 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const applySavedTheme = (savedTheme: ThemeSettings) => {
-    const next = { ...DEFAULT_THEME, ...savedTheme };
+    const next = sanitizeThemeSettings(savedTheme, DEFAULT_THEME);
     setTheme(next);
     queueUserSettingsSync({ theme: next }, true);
   };

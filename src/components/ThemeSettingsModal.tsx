@@ -4,6 +4,14 @@ import { X, RotateCcw, Check, Trash2, Save, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { PonyNode } from '../types/pony';
 import { resizeImageToMax } from '../utils/imageUtils';
+import {
+  FIELD_LIMITS,
+  isSafeImageSrc,
+  isValidCssColor,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  stripDangerousChars,
+} from '../utils/inputValidation';
 
 interface ThemeSettingsModalProps {
   isOpen: boolean;
@@ -63,10 +71,11 @@ const SavedThemesSection: React.FC<SavedThemesSectionProps> = ({ isUnlocked }) =
             id="save-new-theme-name"
             name="newThemeName"
             type="text"
+            maxLength={FIELD_LIMITS.themeName}
             disabled={!isUnlocked}
             placeholder="Name your theme..."
             value={newThemeName}
-            onChange={(e) => setNewThemeName(e.target.value)}
+            onChange={(e) => setNewThemeName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.themeName))}
             className="w-full sm:flex-1 min-w-0 border rounded-xl px-3 py-2 text-xs focus:outline-none"
             style={{
               backgroundColor: theme.bgColor,
@@ -610,7 +619,7 @@ const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
         >
           <span 
             className="w-8 h-8 rounded-lg border-2 border-white/20 shadow-sm transition-transform group-hover/swatch:scale-105 block"
-            style={{ backgroundColor: value }}
+            style={{ backgroundColor: isValidCssColor(value) ? value : '#ec4899' }}
           />
           <input
             id={`${fieldId}-picker`}
@@ -629,9 +638,10 @@ const ColorPickerField: React.FC<ColorPickerFieldProps> = ({
           id={fieldId}
           name={fieldId}
           type="text"
+          maxLength={FIELD_LIMITS.colorString}
           disabled={!isUnlocked}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => onChange(stripDangerousChars(e.target.value, false).slice(0, FIELD_LIMITS.colorString))}
           className="flex-1 bg-transparent font-mono text-xs focus:outline-none uppercase tracking-wide"
           style={{ color: theme.textColor }}
           placeholder="#HEX"
@@ -665,6 +675,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
     unlockedPerks: settingsUnlockedPerks,
   } = useSettings();
   const [bgInputUrl, setBgInputUrl] = useState(theme.networkBgImage || '');
+  const [bgError, setBgError] = useState<string | null>(null);
   React.useEffect(() => {
     setBgInputUrl(theme.networkBgImage || '');
   }, [theme.networkBgImage]);
@@ -784,20 +795,40 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setBgError(null);
     try {
       const dataUrl = await resizeImageToMax(file, 1440, 1440, 0.85);
-      setBgInputUrl(dataUrl);
-      updateTheme({ networkBgImage: dataUrl });
-    } catch (err) {
+      const safe = sanitizeImageSrc(dataUrl);
+      if (!safe) {
+        setBgError('Invalid or unsupported image file.');
+        return;
+      }
+      setBgInputUrl(safe);
+      updateTheme({ networkBgImage: safe });
+    } catch (err: any) {
       console.error('Theme background image resize failed:', err);
+      setBgError(err?.message || 'Could not load selected background image.');
     }
   };
 
   const handleApplyUrl = () => {
-    updateTheme({ networkBgImage: bgInputUrl.trim() });
+    setBgError(null);
+    const trimmed = bgInputUrl.trim();
+    if (!trimmed) {
+      updateTheme({ networkBgImage: '' });
+      return;
+    }
+    const safe = sanitizeImageSrc(trimmed);
+    if (!safe) {
+      setBgError('Please enter a valid http(s) image URL or upload an image file.');
+      return;
+    }
+    setBgInputUrl(safe);
+    updateTheme({ networkBgImage: safe });
   };
 
   const handleClearImage = () => {
+    setBgError(null);
     setBgInputUrl('');
     updateTheme({ networkBgImage: '' });
   };
@@ -870,9 +901,13 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
                   id="theme-network-bg-url"
                   name="networkBgUrl"
                   type="text"
+                  maxLength={FIELD_LIMITS.imageUrl}
                   placeholder="https://example.com/background.jpg"
                   value={bgInputUrl}
-                  onChange={(e) => setBgInputUrl(e.target.value)}
+                  onChange={(e) => {
+                    setBgError(null);
+                    setBgInputUrl(sanitizeLiveInput(e.target.value, FIELD_LIMITS.imageUrl));
+                  }}
                   className="flex-1 border rounded-xl px-3 py-2 text-xs focus:outline-none"
                   style={{
                     backgroundColor: theme.bgColor,
@@ -894,6 +929,12 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
                 </button>
               </div>
 
+              {bgError && (
+                <div className="p-2 rounded-lg bg-red-950/70 border border-red-500/40 text-red-200 text-[11px] font-semibold">
+                  {bgError}
+                </div>
+              )}
+
               <div className="flex items-center gap-3 pt-1">
                 <label
                   htmlFor="theme-network-bg-file"
@@ -910,7 +951,7 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
                     name="networkBgFile"
                     type="file"
                     disabled={!hasBgImagePerk}
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     onChange={handleImageUpload}
                     className="hidden"
                   />
@@ -927,9 +968,9 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
                 )}
               </div>
 
-              {theme.networkBgImage && (
+              {isSafeImageSrc(theme.networkBgImage) && (
                 <div className="mt-2 relative rounded-xl overflow-hidden h-24 border" style={{ borderColor: effectiveBorderColor }}>
-                  <img src={theme.networkBgImage} alt="Background preview" className="w-full h-full object-cover" />
+                  <img src={sanitizeImageSrc(theme.networkBgImage)} alt="Background preview" className="w-full h-full object-cover" />
                   <div className="absolute inset-0 bg-black/40 flex items-center justify-center text-[11px] text-white font-bold">
                     Network Background Active
                   </div>
@@ -1111,8 +1152,8 @@ const ThemeSettingsModalContent: React.FC<ThemeSettingsModalProps> = ({
                         boxShadow: isEquipped ? `0 0 0 1px ${theme.borderHoverColor || theme.buttonColor || '#ec4899'}` : undefined,
                       }}
                     >
-                      {b.icon && (b.icon.startsWith('data:image') || b.icon.startsWith('http')) ? (
-                        <img src={b.icon} alt={b.name} className="w-5 h-5 rounded object-cover shrink-0" />
+                      {isSafeImageSrc(b.icon) ? (
+                        <img src={sanitizeImageSrc(b.icon)} alt={b.name} className="w-5 h-5 rounded object-cover shrink-0" />
                       ) : (
                         <span className="text-base shrink-0">{b.icon}</span>
                       )}

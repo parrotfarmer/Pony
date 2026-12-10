@@ -2,9 +2,17 @@ import React, { useState, useMemo } from 'react';
 import { CustomStatus, PonyNode, BadgeSectionBlock } from '../types/pony';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
-import { X, Edit3, Save, Check, Plus, Trash2, Image as ImageIcon, Type, Upload } from 'lucide-react';
+import { X, Edit3, Save, Check, Plus, Trash2, Image as ImageIcon, Type, Upload, AlertCircle } from 'lucide-react';
 import { resizeImageToMax } from '../utils/imageUtils';
 import { getSortedStatuses } from '../utils/calculations';
+import {
+  FIELD_LIMITS,
+  isSafeImageSrc,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizeStatusPayload,
+  sanitizeText,
+} from '../utils/inputValidation';
 
 interface BadgeSpecialPageModalProps {
   isOpen: boolean;
@@ -39,6 +47,7 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
   const [isEditing, setIsEditing] = useState(Boolean(initialEditing));
   const [editedRows, setEditedRows] = useState(status?.badgeRows || []);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
 
   // User "Accept" state
   const [hasCheckedAccept, setHasCheckedAccept] = useState(false);
@@ -49,10 +58,12 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
       setHasCheckedAccept(false);
       setIsEditing(false);
       setSaveSuccess(false);
+      setEditError(null);
       return;
     }
     setIsEditing(Boolean(initialEditing));
     setEditedRows(status?.badgeRows || []);
+    setEditError(null);
   }, [isOpen, status?.id, initialEditing]);
 
   // Keep draft rows in sync with live status updates when not actively editing
@@ -128,15 +139,48 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
 
   const handleStartEdit = () => {
     setEditedRows(status.badgeRows || []);
+    setEditError(null);
     setIsEditing(true);
   };
 
   const handleSave = () => {
+    setEditError(null);
+    const sanitizedRows = [];
+    for (let i = 0; i < (editedRows || []).length; i++) {
+      const row = editedRows[i];
+      const sanitizeSide = (block: BadgeSectionBlock, label: string): BadgeSectionBlock | null => {
+        if (block.type === 'image') {
+          const trimmed = (block.content || '').trim();
+          if (!trimmed) {
+            return { ...block, content: '' };
+          }
+          const safeUrl = sanitizeImageSrc(trimmed);
+          if (!safeUrl) {
+            setEditError(`Row ${i + 1} (${label}) contains an invalid or unsafe image URL.`);
+            return null;
+          }
+          return { ...block, content: safeUrl };
+        }
+        return {
+          ...block,
+          content: sanitizeText(block.content, FIELD_LIMITS.badgeText, { multiline: true, trim: false }),
+        };
+      };
+
+      const left = sanitizeSide(row.left, 'Left');
+      if (!left) return;
+      const right = sanitizeSide(row.right, 'Right');
+      if (!right) return;
+      sanitizedRows.push({ left, right });
+    }
+
     if (onUpdateStatus) {
-      onUpdateStatus({
-        ...status,
-        badgeRows: editedRows,
-      });
+      onUpdateStatus(
+        sanitizeStatusPayload({
+          ...status,
+          badgeRows: sanitizedRows,
+        })
+      );
     }
     setIsEditing(false);
     setSaveSuccess(true);
@@ -144,6 +188,11 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
   };
 
   const handleAddRow = () => {
+    if (editedRows.length >= FIELD_LIMITS.badgeRowsMax) {
+      setEditError(`Maximum of ${FIELD_LIMITS.badgeRowsMax} rows reached.`);
+      return;
+    }
+    setEditError(null);
     const newRow = {
       left: { id: `L-${Date.now()}`, type: 'text' as const, content: '' },
       right: { id: `R-${Date.now()}`, type: 'text' as const, content: '' }
@@ -152,10 +201,12 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
   };
 
   const handleRemoveRow = (index: number) => {
+    setEditError(null);
     setEditedRows(editedRows.filter((_, i) => i !== index));
   };
 
   const handleUpdateBlock = (rowIndex: number, side: 'left' | 'right', fields: Partial<BadgeSectionBlock>) => {
+    setEditError(null);
     const newRows = [...editedRows];
     newRows[rowIndex] = {
       ...newRows[rowIndex],
@@ -216,9 +267,7 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
     });
   };
 
-  const isBadgeImage = Boolean(
-    status.badgeIcon && (status.badgeIcon.startsWith('data:image') || status.badgeIcon.startsWith('http'))
-  );
+  const isBadgeImage = isSafeImageSrc(status.badgeIcon);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/90 animate-in fade-in duration-300">
@@ -238,7 +287,7 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
               style={{ backgroundColor: `${status.color}25`, borderColor: `${status.color}88` }}
             >
               {isBadgeImage ? (
-                <img src={status.badgeIcon} alt="" className="w-full h-full object-cover" />
+                <img src={sanitizeImageSrc(status.badgeIcon)} alt="" className="w-full h-full object-cover" />
               ) : (
                 status.badgeIcon || '⭐'
               )}
@@ -320,6 +369,22 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
             </div>
           )}
 
+          {editError && (
+            <div className="mb-6 p-4 rounded-2xl bg-red-950/70 border border-red-500/40 text-red-200 text-xs font-bold flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{editError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditError(null)}
+                className="text-red-300 hover:text-white text-xs cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {isEditing ? (
             <div className="space-y-8">
               <div className="space-y-4">
@@ -360,16 +425,22 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                           </div>
                         </div>
                         {row.left.type === 'text' ? (
-                          <textarea
-                            id={`badge-block-left-${rowIndex}`}
-                            name={`badgeBlockLeft${rowIndex}`}
-                            value={row.left.content}
-                            onChange={(e) => handleUpdateBlock(rowIndex, 'left', { content: e.target.value })}
-                            className="w-full border rounded-xl p-4 text-sm focus:outline-none resize-none min-h-[120px] theme-border-hover"
-                            style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
-                            placeholder="Enter section text..."
-                            aria-label={`Left section text row ${rowIndex + 1}`}
-                          />
+                          <div className="space-y-1">
+                            <textarea
+                              id={`badge-block-left-${rowIndex}`}
+                              name={`badgeBlockLeft${rowIndex}`}
+                              maxLength={FIELD_LIMITS.badgeText}
+                              value={row.left.content}
+                              onChange={(e) => handleUpdateBlock(rowIndex, 'left', { content: sanitizeLiveInput(e.target.value, FIELD_LIMITS.badgeText, true) })}
+                              className="w-full border rounded-xl p-4 text-sm focus:outline-none resize-none min-h-[120px] theme-border-hover"
+                              style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                              placeholder="Enter section text..."
+                              aria-label={`Left section text row ${rowIndex + 1}`}
+                            />
+                            <div className="text-[10px] opacity-55 text-right" style={{ color: theme.textColor }}>
+                              {(row.left.content || '').length}/{FIELD_LIMITS.badgeText}
+                            </div>
+                          </div>
                         ) : (
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
@@ -377,8 +448,9 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                                 id={`badge-img-left-${rowIndex}`}
                                 name={`badgeImgLeft${rowIndex}`}
                                 type="text"
+                                maxLength={FIELD_LIMITS.imageUrl}
                                 value={row.left.content}
-                                onChange={(e) => handleUpdateBlock(rowIndex, 'left', { content: e.target.value })}
+                                onChange={(e) => handleUpdateBlock(rowIndex, 'left', { content: sanitizeLiveInput(e.target.value, FIELD_LIMITS.imageUrl) })}
                                 className="flex-1 border rounded-xl px-4 py-2.5 text-xs focus:outline-none theme-border-hover"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                                 placeholder="Image URL (max 400x400) or upload"
@@ -395,25 +467,32 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                                   id={`badge-upload-left-${rowIndex}`}
                                   name={`badgeUploadLeft${rowIndex}`}
                                   type="file"
-                                  accept="image/*"
+                                  accept="image/png,image/jpeg,image/webp,image/gif"
                                   className="hidden"
                                   onChange={async (e) => {
                                     const file = e.target.files?.[0];
+                                    e.target.value = '';
                                     if (file) {
                                       try {
                                         const resized = await resizeImageToMax(file, 400, 400);
-                                        handleUpdateBlock(rowIndex, 'left', { content: resized });
-                                      } catch (err) {
+                                        const safeUrl = sanitizeImageSrc(resized);
+                                        if (!safeUrl) {
+                                          setEditError('Invalid or unsupported image file.');
+                                          return;
+                                        }
+                                        handleUpdateBlock(rowIndex, 'left', { content: safeUrl });
+                                      } catch (err: any) {
                                         console.error(err);
+                                        setEditError(err?.message || 'Could not load selected image.');
                                       }
                                     }
                                   }}
                                 />
                               </label>
                             </div>
-                            {row.left.content && (
+                            {isSafeImageSrc(row.left.content) && (
                               <div className="h-24 rounded-lg overflow-hidden border flex items-center justify-center" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
-                                <img src={row.left.content} alt="Preview" className="max-h-full max-w-full object-contain" />
+                                <img src={sanitizeImageSrc(row.left.content)} alt="Preview" className="max-h-full max-w-full object-contain" />
                               </div>
                             )}
                           </div>
@@ -442,16 +521,22 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                           </div>
                         </div>
                         {row.right.type === 'text' ? (
-                          <textarea
-                            id={`badge-block-right-${rowIndex}`}
-                            name={`badgeBlockRight${rowIndex}`}
-                            value={row.right.content}
-                            onChange={(e) => handleUpdateBlock(rowIndex, 'right', { content: e.target.value })}
-                            className="w-full border rounded-xl p-4 text-sm focus:outline-none resize-none min-h-[120px] theme-border-hover"
-                            style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
-                            placeholder="Enter section text..."
-                            aria-label={`Right section text row ${rowIndex + 1}`}
-                          />
+                          <div className="space-y-1">
+                            <textarea
+                              id={`badge-block-right-${rowIndex}`}
+                              name={`badgeBlockRight${rowIndex}`}
+                              maxLength={FIELD_LIMITS.badgeText}
+                              value={row.right.content}
+                              onChange={(e) => handleUpdateBlock(rowIndex, 'right', { content: sanitizeLiveInput(e.target.value, FIELD_LIMITS.badgeText, true) })}
+                              className="w-full border rounded-xl p-4 text-sm focus:outline-none resize-none min-h-[120px] theme-border-hover"
+                              style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
+                              placeholder="Enter section text..."
+                              aria-label={`Right section text row ${rowIndex + 1}`}
+                            />
+                            <div className="text-[10px] opacity-55 text-right" style={{ color: theme.textColor }}>
+                              {(row.right.content || '').length}/{FIELD_LIMITS.badgeText}
+                            </div>
+                          </div>
                         ) : (
                           <div className="space-y-2">
                             <div className="flex items-center gap-2">
@@ -459,8 +544,9 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                                 id={`badge-img-right-${rowIndex}`}
                                 name={`badgeImgRight${rowIndex}`}
                                 type="text"
+                                maxLength={FIELD_LIMITS.imageUrl}
                                 value={row.right.content}
-                                onChange={(e) => handleUpdateBlock(rowIndex, 'right', { content: e.target.value })}
+                                onChange={(e) => handleUpdateBlock(rowIndex, 'right', { content: sanitizeLiveInput(e.target.value, FIELD_LIMITS.imageUrl) })}
                                 className="flex-1 border rounded-xl px-4 py-2.5 text-xs focus:outline-none theme-border-hover"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                                 placeholder="Image URL (max 400x400) or upload"
@@ -477,25 +563,32 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                                   id={`badge-upload-right-${rowIndex}`}
                                   name={`badgeUploadRight${rowIndex}`}
                                   type="file"
-                                  accept="image/*"
+                                  accept="image/png,image/jpeg,image/webp,image/gif"
                                   className="hidden"
                                   onChange={async (e) => {
                                     const file = e.target.files?.[0];
+                                    e.target.value = '';
                                     if (file) {
                                       try {
                                         const resized = await resizeImageToMax(file, 400, 400);
-                                        handleUpdateBlock(rowIndex, 'right', { content: resized });
-                                      } catch (err) {
+                                        const safeUrl = sanitizeImageSrc(resized);
+                                        if (!safeUrl) {
+                                          setEditError('Invalid or unsupported image file.');
+                                          return;
+                                        }
+                                        handleUpdateBlock(rowIndex, 'right', { content: safeUrl });
+                                      } catch (err: any) {
                                         console.error(err);
+                                        setEditError(err?.message || 'Could not load selected image.');
                                       }
                                     }
                                   }}
                                 />
                               </label>
                             </div>
-                            {row.right.content && (
+                            {isSafeImageSrc(row.right.content) && (
                               <div className="h-24 rounded-lg overflow-hidden border flex items-center justify-center" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
-                                <img src={row.right.content} alt="Preview" className="max-h-full max-w-full object-contain" />
+                                <img src={sanitizeImageSrc(row.right.content)} alt="Preview" className="max-h-full max-w-full object-contain" />
                               </div>
                             )}
                           </div>
@@ -547,32 +640,32 @@ export const BadgeSpecialPageModal: React.FC<BadgeSpecialPageModalProps> = ({
                           <div className="text-lg leading-relaxed font-medium whitespace-pre-wrap" style={{ color: theme.textColor }}>
                             {row.left.content}
                           </div>
-                        ) : (
+                        ) : isSafeImageSrc(row.left.content) ? (
                           <div className="rounded-3xl overflow-hidden shadow-2xl border group" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                             <img 
-                              src={row.left.content} 
+                              src={sanitizeImageSrc(row.left.content)} 
                               alt="Badge Section" 
                               className="w-full h-auto object-cover transform transition-all duration-700 group-hover:scale-105"
                               onError={(e) => (e.currentTarget.style.display = 'none')}
                             />
                           </div>
-                        )}
+                        ) : null}
                       </div>
                       <div className="animate-in fade-in slide-in-from-right-4 duration-500 delay-150">
                         {row.right.type === 'text' ? (
                           <div className="text-lg leading-relaxed font-medium whitespace-pre-wrap" style={{ color: theme.textColor }}>
                             {row.right.content}
                           </div>
-                        ) : (
+                        ) : isSafeImageSrc(row.right.content) ? (
                           <div className="rounded-3xl overflow-hidden shadow-2xl border group" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
                             <img 
-                              src={row.right.content} 
+                              src={sanitizeImageSrc(row.right.content)} 
                               alt="Badge Section" 
                               className="w-full h-auto object-cover transform transition-all duration-700 group-hover:scale-105"
                               onError={(e) => (e.currentTarget.style.display = 'none')}
                             />
                           </div>
-                        )}
+                        ) : null}
                       </div>
                     </div>
                   ))

@@ -97,6 +97,37 @@ const SAFE_COLOR_RE = /^(?:#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s]{3,40}\)|transparen
 const DAILY_FREE_GIFT_AMOUNT = 100;
 const BOOKMARKLET_STATE_PATH = path.join(os.tmpdir(), 'pony-network-bookmarklet-sync.json');
 
+function stripDangerousServerChars(raw: unknown, maxLen: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeServerAvatar(raw: unknown): string {
+  if (typeof raw !== 'string') return '💖';
+  const cleaned = stripDangerousServerChars(raw, 512);
+  if (!cleaned) return '💖';
+  const lower = cleaned.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) {
+    if (/[\s"'\\<>]/.test(cleaned)) return '💖';
+    try {
+      const parsed = new URL(cleaned);
+      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !/\.svg(?:$|\?)/i.test(parsed.pathname)) {
+        return parsed.toString().slice(0, 512);
+      }
+    } catch {
+      return '💖';
+    }
+    return '💖';
+  }
+  if (lower.startsWith('data:') || lower.startsWith('javascript:') || lower.startsWith('vbscript:')) {
+    return '💖';
+  }
+  return cleaned.slice(0, 24) || '💖';
+}
+
 interface BookmarkletThemeSummary {
   bgColor: string;
   textColor: string;
@@ -187,7 +218,7 @@ function savePersistentBookmarkletState() {
       connectedPonies: Object.fromEntries(connectedPoniesByUid.entries()),
       themes: Object.fromEntries(themeByUid.entries()),
     };
-    fs.writeFileSync(BOOKMARKLET_STATE_PATH, JSON.stringify(payload), 'utf8');
+    fs.writeFileSync(BOOKMARKLET_STATE_PATH, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
   } catch {
     // Ignore disk write errors cleanly
   }
@@ -366,19 +397,18 @@ async function fetchPoniesFromFirestoreRest(): Promise<RegisteredPonySummary[]> 
         docCount++;
         const fields = docItem.fields || {};
         const idFromPath = (docItem.name || '').split('/').pop() || '';
-        const id = fields.id?.stringValue || idFromPath;
-        const name = (fields.name?.stringValue || '').trim();
-        if (!id || !name) continue;
-        const rawAvatar = fields.avatarIcon?.stringValue || '💖';
-        const safeAvatar = rawAvatar.startsWith('data:image') ? '💖' : rawAvatar.slice(0, 24);
+        const id = stripDangerousServerChars(fields.id?.stringValue || idFromPath, 128);
+        const name = stripDangerousServerChars(fields.name?.stringValue || '', 128);
+        if (!id || !name || !VALID_ID_RE.test(id)) continue;
+        const safeAvatar = sanitizeServerAvatar(fields.avatarIcon?.stringValue);
         list.push({
-          id: id.slice(0, 128),
-          name: name.slice(0, 128),
-          species: (fields.species?.stringValue || '').slice(0, 64),
-          element: (fields.element?.stringValue || '').slice(0, 64),
+          id,
+          name,
+          species: stripDangerousServerChars(fields.species?.stringValue || '', 64),
+          element: stripDangerousServerChars(fields.element?.stringValue || '', 64),
           avatarIcon: safeAvatar,
-          ownerName: (fields.ownerName?.stringValue || '').slice(0, 128),
-          ownerId: (fields.ownerId?.stringValue || '').slice(0, 128),
+          ownerName: stripDangerousServerChars(fields.ownerName?.stringValue || '', 128),
+          ownerId: stripDangerousServerChars(fields.ownerId?.stringValue || '', 128),
           isMainPony: fields.isMainPony?.booleanValue === true,
         });
       }
@@ -638,7 +668,7 @@ function applyBookmarkletCors(req: Request, res: Response, next: NextFunction) {
 }
 
 function queueFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTargetPonyId: unknown, rawColor: unknown) {
-  const username = typeof rawUsername === 'string' ? rawUsername.trim().slice(0, 128) : '';
+  const username = stripDangerousServerChars(rawUsername, 128);
   if (!username) return null;
 
   let targetPonyId =
@@ -695,7 +725,7 @@ function queueFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTarget
 }
 
 function queueRemoveFriendEvent(payload: TokenPayload, rawUsername: unknown, rawTargetPonyId: unknown) {
-  const username = typeof rawUsername === 'string' ? rawUsername.trim().slice(0, 128) : '';
+  const username = stripDangerousServerChars(rawUsername, 128);
   let targetPonyId =
     typeof rawTargetPonyId === 'string' && VALID_ID_RE.test(rawTargetPonyId.trim())
       ? rawTargetPonyId.trim()
@@ -768,9 +798,10 @@ function attemptQueueFreeGift(
       ? rawTargetPonyId.trim()
       : '';
 
-  if (!targetPonyId && typeof rawUsername === 'string') {
+  const cleanIncomingUsername = stripDangerousServerChars(rawUsername, 128);
+  if (!targetPonyId && cleanIncomingUsername) {
     const found = cachedRegisteredPonies.find(
-      (p) => p.name.trim().toLowerCase() === (rawUsername as string).trim().toLowerCase()
+      (p) => p.name.trim().toLowerCase() === cleanIncomingUsername.toLowerCase()
     );
     if (found) targetPonyId = found.id;
   }
@@ -780,10 +811,7 @@ function attemptQueueFreeGift(
   }
 
   const registeredTarget = cachedRegisteredPonies.find((p) => p.id === targetPonyId);
-  const username =
-    (typeof rawUsername === 'string' && rawUsername.trim().slice(0, 128)) ||
-    registeredTarget?.name ||
-    '';
+  const username = cleanIncomingUsername || registeredTarget?.name || '';
 
   const today = getTodayUtcDateStr();
   const pairKey = `${sourcePonyId}__${targetPonyId}`;
@@ -850,8 +878,34 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '512kb' }));
   app.use(express.text({ type: 'text/plain', limit: '64kb' }));
-  app.use('/api', (_req, res, next) => {
+  const apiRateLimits = new Map<string, { count: number; resetAt: number }>();
+  app.use('/api', (req, res, next) => {
     res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (req.method !== 'OPTIONS' && req.path !== '/health') {
+      const forwarded = req.headers['x-forwarded-for'];
+      const clientIp =
+        (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : '') ||
+        req.socket.remoteAddress ||
+        'unknown';
+      const now = Date.now();
+      let entry = apiRateLimits.get(clientIp);
+      if (!entry || now > entry.resetAt) {
+        entry = { count: 1, resetAt: now + 60_000 };
+        if (apiRateLimits.size > 5000) {
+          for (const [k, v] of apiRateLimits.entries()) {
+            if (now > v.resetAt) apiRateLimits.delete(k);
+          }
+        }
+        apiRateLimits.set(clientIp, entry);
+      } else {
+        entry.count++;
+        if (entry.count > 180) {
+          res.status(429).json({ error: 'Too many requests' });
+          return;
+        }
+      }
+    }
     next();
   });
 
@@ -915,9 +969,7 @@ async function startServer() {
       }
     }
 
-    const themeLookupUid = effectiveUid || reqOwnerId;
-    const userTheme = themeLookupUid ? (themeByUid.get(themeLookupUid) || null) : null;
-    const activeTheme = userTheme || (themeByUid.size > 0 ? Array.from(themeByUid.values())[themeByUid.size - 1] : null);
+    const activeTheme = effectiveUid ? (themeByUid.get(effectiveUid) || null) : null;
     const resolvedConnectedIds = publicPonyId
       ? computeConnectedPonyIdsForOwner(effectiveUid, publicPonyId)
       : (effectiveUid ? (connectedPoniesByUid.get(effectiveUid) || []) : undefined);
@@ -933,7 +985,6 @@ async function startServer() {
         ? {
             sourcePonyId: publicPonyId || '',
             connectedPonyIds: resolvedConnectedIds ?? [],
-            theme: activeTheme,
           }
         : {}),
       ...(effectiveUid
@@ -965,6 +1016,10 @@ async function startServer() {
     const bodyPonies = Array.isArray(req.body?.ponies) ? req.body.ponies : null;
     if (!bodyPonies) {
       res.status(400).json({ error: 'Invalid ponies payload' });
+      return;
+    }
+    if (bodyPonies.length > 2000) {
+      res.status(400).json({ error: 'Payload exceeds maximum pony count' });
       return;
     }
 
@@ -1303,10 +1358,14 @@ async function startServer() {
     }
 
     const ids: string[] = Array.isArray(req.body?.ids)
-      ? req.body.ids.filter((id: unknown): id is string => typeof id === 'string')
+      ? req.body.ids
+          .filter((id: unknown): id is string => typeof id === 'string' && VALID_ID_RE.test(id))
+          .slice(0, 500)
       : [];
     const giftIds: string[] = Array.isArray(req.body?.giftIds)
-      ? req.body.giftIds.filter((id: unknown): id is string => typeof id === 'string')
+      ? req.body.giftIds
+          .filter((id: unknown): id is string => typeof id === 'string' && VALID_ID_RE.test(id))
+          .slice(0, 500)
       : [];
 
     if (ids.length > 0) {

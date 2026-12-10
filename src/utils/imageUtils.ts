@@ -3,68 +3,149 @@
  * for user avatars, emblems, status badges, and marketplace images.
  */
 
+import { sanitizeImageSrc } from './inputValidation';
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+]);
+const ALLOWED_IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
+const BLOCKED_IMAGE_EXT_RE = /\.(svgz?|html?|xhtml|xml|js|mjs|pdf)$/i;
+export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB raw upload ceiling
+const MAX_OUTPUT_DATA_URL_CHARS = 300 * 1024; // ~220KB binary base64 cap for Firestore safety
+
 /**
- * Exports a canvas as a compressed Data URL (WebP or JPEG with quality fallback, or PNG if transparent)
- * Guaranteed to stay under maxSizeBytes (default ~150KB) so it never bloats Firestore or localStorage.
+ * Validates that an uploaded File or Blob is a safe raster image under 10 MB.
+ * Rejects SVG, HTML, scripts, and oversized payloads before decoding.
+ */
+export function validateImageFile(file: File | Blob): void {
+  if (!file || typeof file.size !== 'number' || file.size <= 0) {
+    throw new Error('Selected file is empty or unreadable.');
+  }
+  if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
+    throw new Error('Image file is too large (maximum 10 MB).');
+  }
+  const mime = (file.type || '').toLowerCase().trim();
+  const fileName = 'name' in file && typeof (file as File).name === 'string' ? (file as File).name.trim() : '';
+
+  if (fileName && BLOCKED_IMAGE_EXT_RE.test(fileName)) {
+    throw new Error('Unsupported image format. Please choose a PNG, JPG, WebP, or GIF image.');
+  }
+  if (mime) {
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
+      throw new Error('Unsupported image format. Please choose a PNG, JPG, WebP, or GIF image.');
+    }
+  } else if (!fileName || !ALLOWED_IMAGE_EXT_RE.test(fileName)) {
+    throw new Error('Could not verify image type. Please choose a PNG, JPG, WebP, or GIF file.');
+  }
+}
+
+/**
+ * Exports a canvas as a compressed Data URL (WebP or JPEG with quality fallback, or PNG if transparent).
+ * Guaranteed to stay under maxSizeBytes / Firestore-safe ceiling.
  */
 export function exportCanvasCompressed(
   canvas: HTMLCanvasElement,
   maxSizeBytes: number = 150 * 1024,
   initialQuality: number = 0.85
 ): string {
-  // Step 1: Attempt WebP (supports both alpha transparency and lossy compression)
-  try {
-    let quality = initialQuality;
-    let dataUrl = canvas.toDataURL('image/webp', quality);
-    if (dataUrl.startsWith('data:image/webp')) {
-      // If the dataUrl is larger than target bytes (~1.37 base64 multiplier), iteratively step down quality
-      while (dataUrl.length > maxSizeBytes * 1.37 && quality > 0.4) {
-        quality -= 0.12;
-        dataUrl = canvas.toDataURL('image/webp', quality);
-      }
-      return dataUrl;
-    }
-  } catch {}
+  const maxChars = Math.min(MAX_OUTPUT_DATA_URL_CHARS, Math.round(maxSizeBytes * 1.4));
 
-  // Step 2: Check for alpha transparency if WebP encoding is unavailable
-  try {
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const data = imgData.data;
-      let hasAlpha = false;
-      for (let i = 3; i < data.length; i += 16) {
-        if (data[i] < 250) {
-          hasAlpha = true;
-          break;
-        }
-      }
-
-      // If opaque, JPEG gives optimal compression
-      if (!hasAlpha) {
-        let quality = initialQuality;
-        let dataUrl = canvas.toDataURL('image/jpeg', quality);
-        while (dataUrl.length > maxSizeBytes * 1.37 && quality > 0.4) {
+  const tryEncode = (targetCanvas: HTMLCanvasElement): string => {
+    // Step 1: Attempt WebP (supports both alpha transparency and lossy compression)
+    try {
+      let quality = initialQuality;
+      let dataUrl = targetCanvas.toDataURL('image/webp', quality);
+      if (dataUrl.startsWith('data:image/webp')) {
+        while (dataUrl.length > maxChars && quality > 0.32) {
           quality -= 0.12;
-          dataUrl = canvas.toDataURL('image/jpeg', quality);
+          dataUrl = targetCanvas.toDataURL('image/webp', quality);
         }
-        return dataUrl;
+        if (dataUrl.length <= maxChars) return dataUrl;
       }
-    }
-  } catch {}
+    } catch {}
 
-  // Step 3: Fallback to PNG
-  return canvas.toDataURL('image/png');
+    // Step 2: Check for alpha transparency if WebP encoding is unavailable or too large
+    let hasAlpha = false;
+    try {
+      const ctx = targetCanvas.getContext('2d');
+      if (ctx) {
+        const imgData = ctx.getImageData(0, 0, targetCanvas.width, targetCanvas.height);
+        const data = imgData.data;
+        for (let i = 3; i < data.length; i += 16) {
+          if (data[i] < 250) {
+            hasAlpha = true;
+            break;
+          }
+        }
+      }
+    } catch {}
+
+    if (hasAlpha) {
+      try {
+        const pngUrl = targetCanvas.toDataURL('image/png');
+        if (pngUrl.length <= maxChars) return pngUrl;
+      } catch {}
+    }
+
+    // Step 3: JPEG compression
+    let quality = initialQuality;
+    let jpegUrl = targetCanvas.toDataURL('image/jpeg', quality);
+    while (jpegUrl.length > maxChars && quality > 0.3) {
+      quality -= 0.12;
+      jpegUrl = targetCanvas.toDataURL('image/jpeg', quality);
+    }
+    return jpegUrl;
+  };
+
+  let currentCanvas = canvas;
+  let encoded = tryEncode(currentCanvas);
+  let attempts = 0;
+
+  while (encoded.length > maxChars && attempts < 3 && currentCanvas.width > 64 && currentCanvas.height > 64) {
+    attempts++;
+    const nextCanvas = document.createElement('canvas');
+    nextCanvas.width = Math.max(64, Math.round(currentCanvas.width * 0.72));
+    nextCanvas.height = Math.max(64, Math.round(currentCanvas.height * 0.72));
+    const nCtx = nextCanvas.getContext('2d');
+    if (!nCtx) break;
+    nCtx.imageSmoothingEnabled = true;
+    nCtx.imageSmoothingQuality = 'high';
+    nCtx.drawImage(currentCanvas, 0, 0, nextCanvas.width, nextCanvas.height);
+    currentCanvas = nextCanvas;
+    encoded = tryEncode(currentCanvas);
+  }
+
+  return encoded;
 }
 
 /**
- * Loads an image from a File, Blob, or URL string into an HTMLImageElement safely.
+ * Loads an image from a File, Blob, or validated URL string into an HTMLImageElement safely.
  * Uses URL.createObjectURL for fast, zero-memory file handling, and revokes it on completion.
  */
 function loadImageElement(
   input: File | Blob | string
 ): Promise<{ img: HTMLImageElement; cleanup: () => void }> {
   return new Promise((resolve, reject) => {
+    let safeInputUrl = '';
+    if (typeof input === 'string') {
+      safeInputUrl = sanitizeImageSrc(input);
+      if (!safeInputUrl) {
+        reject(new Error('Unsupported or unsafe image source. Please use a valid image file or HTTPS link.'));
+        return;
+      }
+    } else {
+      try {
+        validateImageFile(input);
+      } catch (err) {
+        reject(err instanceof Error ? err : new Error('Invalid image file.'));
+        return;
+      }
+    }
+
     const img = new Image();
     let objectUrl: string | null = null;
 
@@ -77,11 +158,18 @@ function loadImageElement(
       }
     };
 
-    if (typeof input === 'string' && input.startsWith('http')) {
+    if (safeInputUrl && (safeInputUrl.startsWith('http://') || safeInputUrl.startsWith('https://'))) {
       img.crossOrigin = 'anonymous';
     }
 
     const onLoad = () => {
+      const w = img.naturalWidth || img.width || 0;
+      const h = img.naturalHeight || img.height || 0;
+      if (w <= 0 || h <= 0) {
+        cleanup();
+        reject(new Error('Image has invalid dimensions.'));
+        return;
+      }
       resolve({ img, cleanup });
     };
 
@@ -96,7 +184,7 @@ function loadImageElement(
     img.onabort = onError;
 
     if (typeof input === 'string') {
-      img.src = input;
+      img.src = safeInputUrl;
     } else {
       try {
         objectUrl = URL.createObjectURL(input);
@@ -105,7 +193,12 @@ function loadImageElement(
         // Fallback to FileReader if createObjectURL fails
         const reader = new FileReader();
         reader.onload = (e) => {
-          img.src = (e.target?.result as string) || '';
+          const resultUrl = sanitizeImageSrc(e.target?.result);
+          if (!resultUrl) {
+            onError();
+            return;
+          }
+          img.src = resultUrl;
         };
         reader.onerror = () => {
           cleanup();

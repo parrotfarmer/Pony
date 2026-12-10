@@ -6,6 +6,13 @@ import { useAuth } from '../context/AuthContext';
 import { ImageCropperModal } from './ImageCropperModal';
 import { resizeImageToMax } from '../utils/imageUtils';
 import { getSortedStatuses, findNextOpenGridSlot } from '../utils/calculations';
+import {
+  FIELD_LIMITS,
+  isSafeImageSrc,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizePonyPayload,
+} from '../utils/inputValidation';
 
 interface AddPonyModalProps {
   isOpen: boolean;
@@ -48,6 +55,7 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
   const [residence, setResidence] = useState('');
   const [cropperRawImage, setCropperRawImage] = useState<string | null>(null);
   const [isEditingEmoticon, setIsEditingEmoticon] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -66,7 +74,7 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
 
     const newPony: PonyNode = {
       id,
-      name: name.trim().slice(0, 128),
+      name: name.trim().slice(0, FIELD_LIMITS.ponyName),
       species: species.trim() || '',
       element: element.trim() || '',
       location: location.trim() || '',
@@ -98,7 +106,7 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
       residence,
     };
 
-    onAddPony(newPony);
+    onAddPony(sanitizePonyPayload(newPony, user.displayName || 'Pony'));
     onClose();
     setName('');
     setNotes('');
@@ -113,21 +121,25 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
     setResidence('');
     setAvatarIcon('💖');
     setIsEditingEmoticon(false);
+    setUploadError(null);
   };
 
   const handleIconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    setUploadError(null);
     if (!file) return;
     try {
       const resizedRaw = await resizeImageToMax(file, 400, 400);
       setCropperRawImage(resizedRaw);
     } catch (err: any) {
       console.error('Image load error:', err);
-      alert(err?.message || 'Could not load selected image. Please try another image.');
+      setUploadError(err?.message || 'Could not load selected image. Please try another image.');
     }
   };
 
+  const safeAvatarSrc = sanitizeImageSrc(avatarIcon);
+  const hasImageAvatar = isSafeImageSrc(avatarIcon);
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
 
   return (
@@ -156,19 +168,25 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs overflow-y-auto">
+          {uploadError && (
+            <div className="px-3 py-2 rounded-xl bg-red-950/80 border border-red-500/40 text-red-200 text-xs font-medium">
+              {uploadError}
+            </div>
+          )}
+
           {/* Name & Avatar Icon */}
           <div className="flex items-center gap-3">
             <div className="relative group/icon w-14 h-14 flex-shrink-0">
-              {avatarIcon.startsWith('data:image') || avatarIcon.startsWith('http') || isEditingEmoticon ? (
+              {hasImageAvatar || isEditingEmoticon ? (
                 isEditingEmoticon ? (
                   <input
                     id="add-pony-avatar-emoticon"
                     name="avatarEmoticon"
                     type="text"
                     autoFocus
-                    maxLength={24}
-                    value={avatarIcon.startsWith('data:image') || avatarIcon.startsWith('http') ? '' : avatarIcon}
-                    onChange={(e) => setAvatarIcon(e.target.value)}
+                    maxLength={FIELD_LIMITS.emoticon}
+                    value={hasImageAvatar ? '' : avatarIcon}
+                    onChange={(e) => setAvatarIcon(sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon))}
                     onBlur={() => setIsEditingEmoticon(false)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === 'Escape') setIsEditingEmoticon(false);
@@ -180,7 +198,7 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                   />
                 ) : (
                   <img 
-                    src={avatarIcon} 
+                    src={safeAvatarSrc} 
                     alt="Preview" 
                     className="w-full h-full rounded-xl object-cover border" 
                     style={{ borderColor: effectiveBorderColor }}
@@ -199,14 +217,14 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                   {avatarIcon}
                 </div>
               )}
-              {adminSettings.allowAvatarImageUpload && !avatarIcon.startsWith('data:image') && !avatarIcon.startsWith('http') && !isEditingEmoticon && (
+              {adminSettings.allowAvatarImageUpload && !hasImageAvatar && !isEditingEmoticon && (
                 <label htmlFor="add-pony-avatar-file-upload" className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-xl opacity-0 group-hover/icon:opacity-100 transition-opacity cursor-pointer" title="Upload custom avatar image">
                   <Upload className="w-4 h-4 text-white" />
                   <input
                     id="add-pony-avatar-file-upload"
                     name="avatarFileUpload"
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     className="hidden"
                     onChange={handleIconUpload}
                   />
@@ -236,9 +254,10 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 name="name"
                 type="text"
                 required
+                maxLength={FIELD_LIMITS.ponyName}
                 placeholder=""
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => setName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.ponyName))}
                 className="w-full border rounded-lg px-3 py-2 font-bold focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
@@ -255,8 +274,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-species"
                 name="species"
                 type="text"
+                maxLength={FIELD_LIMITS.shortField}
                 value={species}
-                onChange={(e) => setSpecies(e.target.value)}
+                onChange={(e) => setSpecies(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
@@ -269,8 +289,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-element"
                 name="element"
                 type="text"
+                maxLength={FIELD_LIMITS.shortField}
                 value={element}
-                onChange={(e) => setElement(e.target.value)}
+                onChange={(e) => setElement(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
@@ -287,8 +308,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-favoriteTreat"
                 name="favoriteTreat"
                 type="text"
+                maxLength={FIELD_LIMITS.shortField}
                 value={favoriteTreat}
-                onChange={(e) => setFavoriteTreat(e.target.value)}
+                onChange={(e) => setFavoriteTreat(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                 placeholder=""
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -302,8 +324,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-hobby"
                 name="hobby"
                 type="text"
+                maxLength={FIELD_LIMITS.shortField}
                 value={hobby}
-                onChange={(e) => setHobby(e.target.value)}
+                onChange={(e) => setHobby(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                 placeholder=""
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -317,8 +340,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-personality"
                 name="personality"
                 type="text"
+                maxLength={FIELD_LIMITS.shortField}
                 value={personality}
-                onChange={(e) => setPersonality(e.target.value)}
+                onChange={(e) => setPersonality(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                 placeholder=""
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -332,8 +356,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-magicalAffinity"
                 name="magicalAffinity"
                 type="text"
+                maxLength={FIELD_LIMITS.shortField}
                 value={magicalAffinity}
-                onChange={(e) => setMagicalAffinity(e.target.value)}
+                onChange={(e) => setMagicalAffinity(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                 placeholder=""
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -351,8 +376,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-cutieMark"
                 name="cutieMark"
                 type="text"
+                maxLength={FIELD_LIMITS.cutieMark}
                 value={cutieMark}
-                onChange={(e) => setCutieMark(e.target.value)}
+                onChange={(e) => setCutieMark(sanitizeLiveInput(e.target.value, FIELD_LIMITS.cutieMark))}
                 placeholder=""
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -366,8 +392,9 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
                 id="add-pony-location"
                 name="location"
                 type="text"
+                maxLength={FIELD_LIMITS.shortField}
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                onChange={(e) => setLocation(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                 className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
               />
@@ -376,15 +403,21 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
 
           {/* Backstory */}
           <div>
-            <label htmlFor="add-pony-backstory" className="text-[10px] font-bold uppercase mb-0.5 block opacity-70" style={{ color: theme.textColor }}>
-              Backstory
-            </label>
+            <div className="flex items-center justify-between mb-0.5">
+              <label htmlFor="add-pony-backstory" className="text-[10px] font-bold uppercase opacity-70" style={{ color: theme.textColor }}>
+                Backstory
+              </label>
+              <span className="text-[10px] opacity-55" style={{ color: theme.textColor }}>
+                {backstory.length}/{FIELD_LIMITS.backstory}
+              </span>
+            </div>
             <textarea
               id="add-pony-backstory"
               name="backstory"
               rows={2}
+              maxLength={FIELD_LIMITS.backstory}
               value={backstory}
-              onChange={(e) => setBackstory(e.target.value)}
+              onChange={(e) => setBackstory(sanitizeLiveInput(e.target.value, FIELD_LIMITS.backstory, true))}
               placeholder=""
               className="w-full border rounded-lg p-2.5 focus:outline-none resize-none theme-border-hover"
               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -393,14 +426,20 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
 
           {/* Information & Notes */}
           <div>
-            <label htmlFor="add-pony-notes" className="font-medium block mb-1 opacity-70" style={{ color: theme.textColor }}>Notes</label>
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="add-pony-notes" className="font-medium opacity-70" style={{ color: theme.textColor }}>Notes</label>
+              <span className="text-[10px] opacity-55" style={{ color: theme.textColor }}>
+                {notes.length}/{FIELD_LIMITS.notes}
+              </span>
+            </div>
             <textarea
               id="add-pony-notes"
               name="notes"
               rows={3}
+              maxLength={FIELD_LIMITS.notes}
               placeholder=""
               value={notes}
-              onChange={(e) => setNotes(e.target.value)}
+              onChange={(e) => setNotes(sanitizeLiveInput(e.target.value, FIELD_LIMITS.notes, true))}
               className="w-full border rounded-lg p-2.5 focus:outline-none resize-none theme-border-hover"
               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
             />
@@ -436,7 +475,13 @@ export const AddPonyModal: React.FC<AddPonyModalProps> = ({
         imageSrc={cropperRawImage}
         onClose={() => setCropperRawImage(null)}
         onCropComplete={(croppedDataUrl) => {
-          setAvatarIcon(croppedDataUrl);
+          const safe = sanitizeImageSrc(croppedDataUrl);
+          if (safe) {
+            setAvatarIcon(safe);
+            setUploadError(null);
+          } else {
+            setUploadError('Invalid image format. Please upload a PNG, JPEG, WebP, or GIF.');
+          }
           setCropperRawImage(null);
         }}
         title="Crop & Zoom Avatar Image"

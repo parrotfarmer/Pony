@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, AlertCircle, Sparkles, Trash2, ShieldAlert, Heart } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
+import { FIELD_LIMITS } from '../utils/inputValidation';
 
 export type AdminActionType = 'delete' | 'treat' | 'confirm_reset';
 
@@ -29,10 +30,12 @@ export const AdminConfirmModal: React.FC<AdminConfirmModalProps> = ({
 }) => {
   const { theme } = useSettings();
   const [inputValue, setInputValue] = useState<string>(String(initialValue));
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setInputValue(String(initialValue));
+      setErrorMsg(null);
     }
   }, [isOpen, initialValue]);
 
@@ -41,10 +44,12 @@ export const AdminConfirmModal: React.FC<AdminConfirmModalProps> = ({
   const handleConfirm = () => {
     if (type === 'treat') {
       const num = Number(inputValue);
-      if (!isNaN(num) && num > 0) {
-        onConfirm(num);
-        onClose();
+      if (!Number.isFinite(num) || num <= 0 || num > FIELD_LIMITS.loveAmountMax) {
+        setErrorMsg(`Please enter a valid positive number up to ${FIELD_LIMITS.loveAmountMax.toLocaleString()}.`);
+        return;
       }
+      onConfirm(Math.round(num));
+      onClose();
     } else {
       onConfirm();
       onClose();
@@ -103,9 +108,14 @@ export const AdminConfirmModal: React.FC<AdminConfirmModalProps> = ({
                   id="admin-confirm-treat-amount"
                   name="treatAmount"
                   type="number"
+                  min={1}
+                  max={FIELD_LIMITS.loveAmountMax}
                   autoFocus
                   value={inputValue}
-                  onChange={(e) => setInputValue(e.target.value)}
+                  onChange={(e) => {
+                    setInputValue(e.target.value);
+                    setErrorMsg(null);
+                  }}
                   onKeyDown={(e) => e.key === 'Enter' && handleConfirm()}
                   className="w-full border rounded-xl px-4 py-3 font-bold focus:outline-none transition-all text-lg"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -113,6 +123,9 @@ export const AdminConfirmModal: React.FC<AdminConfirmModalProps> = ({
                 />
                 <Heart className="absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 opacity-40" style={{ color: theme.textColor }} />
               </div>
+              {errorMsg && (
+                <p className="mt-2 text-xs text-red-400 font-medium">{errorMsg}</p>
+              )}
               <p className="mt-2 text-[10px] opacity-65 italic" style={{ color: theme.textColor }}>This amount will be deducted from the general reservoir and granted to the recipient.</p>
             </div>
           )}

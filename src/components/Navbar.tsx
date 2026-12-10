@@ -11,6 +11,7 @@ import {
   LogIn
 } from 'lucide-react';
 import { PonyAvatar } from './PonyAvatar';
+import { FIELD_LIMITS, sanitizeLiveInput } from '../utils/inputValidation';
 
 interface NavbarProps {
   searchQuery: string;
@@ -57,6 +58,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const { theme, adminSettings } = useSettings();
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [resetNotice, setResetNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -65,12 +67,16 @@ export const Navbar: React.FC<NavbarProps> = ({
     if (!user?.email) {
       return;
     }
+    setResetNotice(null);
     try {
       await resetPassword(user.email);
-      alert(`Password reset email sent to ${user.email}. Please check your inbox and spam folder.`);
-      setIsSettingsOpen(false);
-    } catch {
-      window.location.reload();
+      setResetNotice({ ok: true, text: `Reset link sent to ${user.email}.` });
+      setTimeout(() => {
+        setResetNotice(null);
+        setIsSettingsOpen(false);
+      }, 3000);
+    } catch (err: any) {
+      setResetNotice({ ok: false, text: err?.message || 'Could not send reset email.' });
     }
   };
 
@@ -135,11 +141,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 id="navbar-search-input"
                 name="navbarSearchQuery"
                 type="text"
+                maxLength={FIELD_LIMITS.searchQuery}
                 placeholder={isNarrowView ? "Search..." : "Search ponies..."}
                 value={searchQuery}
                 onFocus={() => setIsSearchFocused(true)}
                 onChange={(e) => {
-                  onSearchChange(e.target.value);
+                  onSearchChange(sanitizeLiveInput(e.target.value, FIELD_LIMITS.searchQuery));
                   setIsSearchFocused(true);
                 }}
                 aria-label="Search ponies"
@@ -303,6 +310,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
 
                 {/* Account Options */}
+                {resetNotice && (
+                  <div
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-medium border mb-1 ${
+                      resetNotice.ok
+                        ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-200'
+                        : 'bg-red-950/70 border-red-500/40 text-red-200'
+                    }`}
+                  >
+                    {resetNotice.text}
+                  </div>
+                )}
                 {user ? (
                   <button
                     onClick={handleSendPasswordReset}

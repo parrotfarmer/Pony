@@ -17,6 +17,14 @@ import {
   PonySortKey
 } from '../utils/calculations';
 import { resizeImageToMax } from '../utils/imageUtils';
+import {
+  FIELD_LIMITS,
+  clampFiniteNumber,
+  isSafeImageSrc,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizeText,
+} from '../utils/inputValidation';
 import { 
   X, 
   Plus, 
@@ -25,7 +33,8 @@ import {
   Sparkles,
   Search,
   Eye,
-  Upload
+  Upload,
+  AlertCircle
 } from 'lucide-react';
 
 interface BulkEditorModalProps {
@@ -73,6 +82,7 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
   const [sortKey, setSortKey] = useState<PonySortKey>('name_asc');
   const [modalSearchQuery, setModalSearchQuery] = useState('');
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const sortedAndFilteredPonies = useMemo(() => {
     const filtered = filterPoniesBySearch(ponies, modalSearchQuery);
@@ -83,10 +93,12 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
 
   const handleDuplicate = (pony: PonyNode) => {
     const newId = `pony-${Date.now().toString().slice(-4)}`;
+    const copySuffix = ' (Copy)';
+    const baseName = sanitizeText(pony.name, FIELD_LIMITS.ponyName - copySuffix.length) || 'Pony';
     const cloned: PonyNode = {
       ...pony,
       id: newId,
-      name: `${pony.name} (Copy)`,
+      name: `${baseName}${copySuffix}`,
       x: pony.x + 35,
       y: pony.y + 35,
     };
@@ -133,8 +145,9 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                 id="bulk-matrix-title"
                 name="matrixTitle"
                 type="text"
+                maxLength={FIELD_LIMITS.headerTitle}
                 value={headers.matrixTitle}
-                onChange={(e) => onUpdateHeaders({ ...headers, matrixTitle: e.target.value })}
+                onChange={(e) => onUpdateHeaders({ ...headers, matrixTitle: sanitizeLiveInput(e.target.value, FIELD_LIMITS.headerTitle) })}
                 className="text-lg font-bold bg-transparent border-b border-transparent focus:outline-none"
                 style={{ color: theme.textColor }}
                 title="Click to rename"
@@ -181,8 +194,9 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                 id="bulk-modal-search"
                 name="modalSearchQuery"
                 type="text"
+                maxLength={FIELD_LIMITS.searchQuery}
                 value={modalSearchQuery}
-                onChange={(e) => setModalSearchQuery(e.target.value)}
+                onChange={(e) => setModalSearchQuery(sanitizeLiveInput(e.target.value, FIELD_LIMITS.searchQuery))}
                 placeholder="Search ponies in full table..."
                 className="w-full border rounded-xl pl-9 pr-8 py-1.5 text-xs focus:outline-none shadow-inner theme-border-hover"
                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -218,6 +232,21 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
               </select>
             </div>
           </div>
+          {uploadError && (
+            <div className="mb-4 p-2.5 rounded-xl bg-red-950/80 border border-red-500/40 text-red-200 text-xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{uploadError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUploadError(null)}
+                className="text-red-300 hover:text-white text-[11px] font-bold cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div 
             className="border rounded-xl theme-border-hover overflow-x-auto"
             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
@@ -283,8 +312,8 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                                 className="w-full h-full rounded-lg border flex items-center justify-center text-base overflow-hidden shadow-sm"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}
                               >
-                                {pony.avatarIcon && pony.avatarIcon.startsWith('data:image') ? (
-                                  <img src={pony.avatarIcon} alt="" className="w-full h-full object-cover" />
+                                {isSafeImageSrc(pony.avatarIcon) ? (
+                                  <img src={sanitizeImageSrc(pony.avatarIcon)} alt="" className="w-full h-full object-cover" />
                                 ) : (
                                   pony.avatarIcon || '💖'
                                 )}
@@ -296,17 +325,24 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                                     id={`bulk-upload-${pony.id}`}
                                     name={`bulk-upload-${pony.id}`}
                                     type="file" 
-                                    accept="image/*" 
+                                    accept="image/png,image/jpeg,image/webp,image/gif" 
                                     className="hidden" 
                                     onChange={async (e) => {
                                       const file = e.target.files?.[0];
+                                      e.target.value = '';
                                       if (file) {
+                                        setUploadError(null);
                                         try {
                                           const resized = await resizeImageToMax(file, 400, 400);
-                                          onUpdatePony({ ...pony, avatarIcon: resized });
+                                          const safeUrl = sanitizeImageSrc(resized);
+                                          if (!safeUrl) {
+                                            setUploadError('Invalid or unsupported image file.');
+                                            return;
+                                          }
+                                          onUpdatePony({ ...pony, avatarIcon: safeUrl });
                                         } catch (err: any) {
                                           console.error(err);
-                                          alert(err?.message || 'Could not load selected image. Please try another image.');
+                                          setUploadError(err?.message || 'Could not load selected image. Please try another image.');
                                         }
                                       }
                                     }} 
@@ -320,8 +356,9 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                                   id={`bulk-name-${pony.id}`}
                                   name={`bulk-name-${pony.id}`}
                                   type="text"
+                                  maxLength={FIELD_LIMITS.ponyName}
                                   value={pony.name}
-                                  onChange={(e) => onUpdatePony({ ...pony, name: e.target.value })}
+                                  onChange={(e) => onUpdatePony({ ...pony, name: sanitizeLiveInput(e.target.value, FIELD_LIMITS.ponyName) })}
                                   className="bg-transparent font-bold hover:border-b focus:outline-none focus:border-b w-28"
                                   style={{ color: theme.textColor }}
                                   placeholder="Pony Name"
@@ -340,8 +377,9 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                                 id={`bulk-location-${pony.id}`}
                                 name={`bulk-location-${pony.id}`}
                                 type="text"
+                                maxLength={FIELD_LIMITS.shortField}
                                 value={pony.location}
-                                onChange={(e) => onUpdatePony({ ...pony, location: e.target.value })}
+                                onChange={(e) => onUpdatePony({ ...pony, location: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) })}
                                 className="bg-transparent text-[10px] opacity-70 hover:border-b focus:outline-none w-24 block"
                                 style={{ color: theme.textColor }}
                                 placeholder="Location"
@@ -357,8 +395,9 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                             id={`bulk-species-${pony.id}`}
                             name={`bulk-species-${pony.id}`}
                             type="text"
+                            maxLength={FIELD_LIMITS.shortField}
                             value={pony.species}
-                            onChange={(e) => onUpdatePony({ ...pony, species: e.target.value })}
+                            onChange={(e) => onUpdatePony({ ...pony, species: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) })}
                             className="bg-transparent text-xs font-semibold border-b border-transparent focus:outline-none w-24 block mb-0.5"
                             style={{ color: theme.textColor }}
                             placeholder="Species"
@@ -368,8 +407,9 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                             id={`bulk-element-${pony.id}`}
                             name={`bulk-element-${pony.id}`}
                             type="text"
+                            maxLength={FIELD_LIMITS.shortField}
                             value={pony.element}
-                            onChange={(e) => onUpdatePony({ ...pony, element: e.target.value })}
+                            onChange={(e) => onUpdatePony({ ...pony, element: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) })}
                             className="bg-transparent text-[11px] opacity-70 border-b border-transparent focus:outline-none w-28 block"
                             style={{ color: theme.textColor }}
                             placeholder="Element"
@@ -384,8 +424,9 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                             name={`bulk-rate-${pony.id}`}
                             type="number"
                             min="0"
+                            max={FIELD_LIMITS.loveRateMax}
                             value={pony.loveRatePerDay}
-                            onChange={(e) => onUpdatePony({ ...pony, loveRatePerDay: Number(e.target.value) || 0 })}
+                            onChange={(e) => onUpdatePony({ ...pony, loveRatePerDay: clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.loveRateMax, 0) })}
                             className="w-16 border rounded px-1.5 py-1 font-bold text-center focus:outline-none"
                             style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                             aria-label={`Daily Love Rate for ${pony.name}`}
@@ -436,9 +477,10 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                               name={`bulk-days-${pony.id}`}
                               type="number"
                               min="0"
+                              max={FIELD_LIMITS.daysOverrideMax}
                               value={pony.customDaysOverride !== null && pony.customDaysOverride !== undefined ? pony.customDaysOverride : days}
                               onChange={(e) => {
-                                const val = e.target.value === '' ? null : Number(e.target.value);
+                                const val = e.target.value === '' ? null : clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.daysOverrideMax, 0);
                                 onUpdatePony({ ...pony, customDaysOverride: val });
                               }}
                               className="w-12 border rounded px-1 py-1 font-semibold text-center focus:outline-none"
@@ -477,7 +519,7 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                               .filter((other) => other.id !== pony.id)
                               .map((other) => (
                                 <option key={other.id} value={other.id} style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>
-                                  ➔ {other.avatarIcon && other.avatarIcon.startsWith('data:image') ? '🖼️' : (other.avatarIcon || '💖')} {other.name}
+                                  ➔ {isSafeImageSrc(other.avatarIcon) ? '🖼️' : (other.avatarIcon || '💖')} {other.name}
                                 </option>
                               ))}
                           </select>
@@ -508,7 +550,7 @@ export const BulkEditorModal: React.FC<BulkEditorModalProps> = ({
                               max="100"
                               step="0.01"
                               value={pony.payoutPercentage || 0}
-                              onChange={(e) => onUpdatePayout(pony.id, Number(e.target.value) || 0)}
+                              onChange={(e) => onUpdatePayout(pony.id, clampFiniteNumber(e.target.value, 0, 100, 0))}
                               className="w-16 border rounded px-1 py-1 font-bold text-center focus:outline-none"
                               style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                               aria-label={`Reservoir Payout Percentage for ${pony.name}`}

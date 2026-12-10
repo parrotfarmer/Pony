@@ -8,6 +8,13 @@ import { X, Lock, Unlock, RefreshCw, Edit3, RotateCcw, Eye, Upload, Trash2, Ban,
 import { useSettings } from '../context/SettingsContext';
 import { PonyAvatar } from './PonyAvatar';
 import { resizeImageToMax } from '../utils/imageUtils';
+import {
+  FIELD_LIMITS,
+  clampFiniteNumber,
+  isSafeImageSrc,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+} from '../utils/inputValidation';
 
 const ADMIN_USERS_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -280,9 +287,10 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   id="admin-website-bg-url"
                   name="websiteBgUrl"
                   type="text"
+                  maxLength={FIELD_LIMITS.imageUrl}
                   placeholder="https://example.com/website-background.jpg"
                   value={websiteBgInput}
-                  onChange={(e) => setWebsiteBgInput(e.target.value)}
+                  onChange={(e) => setWebsiteBgInput(sanitizeLiveInput(e.target.value, FIELD_LIMITS.imageUrl))}
                   className="flex-1 border rounded-xl px-3 py-2 text-xs focus:outline-none theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                 />
@@ -290,8 +298,19 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                   type="button"
                   onClick={async () => {
                     const trimmed = websiteBgInput.trim();
-                    await updateAdminSettings({ websiteBgImage: trimmed });
-                    setActionMsg(trimmed ? 'Website background image updated.' : 'Website background image cleared.');
+                    if (!trimmed) {
+                      await updateAdminSettings({ websiteBgImage: '' });
+                      setActionMsg('Website background image cleared.');
+                      return;
+                    }
+                    const safe = sanitizeImageSrc(trimmed);
+                    if (!safe) {
+                      setActionMsg('Invalid background image URL. Use an http(s) URL or upload an image file.');
+                      return;
+                    }
+                    setWebsiteBgInput(safe);
+                    await updateAdminSettings({ websiteBgImage: safe });
+                    setActionMsg('Website background image updated.');
                   }}
                   className="px-3 py-2 rounded-xl font-bold text-xs border shadow transition-all cursor-pointer hover:opacity-90"
                   style={{
@@ -320,7 +339,7 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                     id="admin-website-bg-file"
                     name="websiteBgFile"
                     type="file"
-                    accept="image/*"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     className="hidden"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
@@ -328,8 +347,13 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                       if (!file) return;
                       try {
                         const compressed = await resizeImageToMax(file, 1440, 1440, 0.85);
-                        setWebsiteBgInput(compressed);
-                        await updateAdminSettings({ websiteBgImage: compressed });
+                        const safe = sanitizeImageSrc(compressed);
+                        if (!safe) {
+                          setActionMsg('Invalid or unsupported image file.');
+                          return;
+                        }
+                        setWebsiteBgInput(safe);
+                        await updateAdminSettings({ websiteBgImage: safe });
                         setActionMsg('Website background image uploaded and saved.');
                       } catch (err: any) {
                         setActionMsg(err?.message || 'Could not load selected image. Please try another file.');
@@ -354,10 +378,10 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                 )}
               </div>
 
-              {adminSettings.websiteBgImage && (
+              {isSafeImageSrc(adminSettings.websiteBgImage) && (
                 <div className="mt-2 relative rounded-xl overflow-hidden h-28 border" style={{ borderColor: effectiveBorderColor }}>
                   <img
-                    src={adminSettings.websiteBgImage}
+                    src={sanitizeImageSrc(adminSettings.websiteBgImage)}
                     alt="Website background preview"
                     className="w-full h-full object-cover"
                   />
@@ -583,10 +607,11 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                     name="profileUpdateCooldownHours"
                     type="number"
                     min={0}
+                    max={FIELD_LIMITS.cooldownHoursMax}
                     step={1}
                     value={adminSettings.profileUpdateCooldownHours}
                     onChange={(e) => {
-                      const val = Math.max(0, Number(e.target.value) || 0);
+                      const val = clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.cooldownHoursMax, 0);
                       updateAdminSettings({ profileUpdateCooldownHours: val });
                     }}
                     className="w-16 border rounded-lg px-2 py-1 text-right font-bold focus:outline-none"
@@ -608,10 +633,11 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                     name="maxPoniesPerUser"
                     type="number"
                     min={1}
+                    max={FIELD_LIMITS.maxPoniesPerUserMax}
                     step={1}
                     value={adminSettings.maxPoniesPerUser}
                     onChange={(e) => {
-                      const val = Math.max(1, Number(e.target.value) || 1);
+                      const val = clampFiniteNumber(e.target.value, 1, FIELD_LIMITS.maxPoniesPerUserMax, 1);
                       updateAdminSettings({ maxPoniesPerUser: val });
                     }}
                     className="w-16 border rounded-lg px-2 py-1 text-right font-bold focus:outline-none"
@@ -674,6 +700,8 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                       id="admin-edit-love-value"
                       name="editLoveValue"
                       type="number"
+                      min={0}
+                      max={FIELD_LIMITS.loveAmountMax}
                       value={editLoveValue}
                       onChange={(e) => setEditLoveValue(e.target.value)}
                       className="w-full border rounded-lg px-3 py-2 mb-3 focus:outline-none"
@@ -703,9 +731,13 @@ export const AdminControlModal: React.FC<AdminControlModalProps> = ({
                         setActionMsg('Network reset to default state.');
                       } else {
                         const val = Number(editLoveValue);
-                        if (!isNaN(val)) {
-                          onUpdateArchivedLove(val);
-                          setActionMsg(`Total love updated to ${val.toLocaleString()}.`);
+                        if (Number.isFinite(val) && val >= 0 && val <= FIELD_LIMITS.loveAmountMax) {
+                          const clamped = Math.round(val);
+                          onUpdateArchivedLove(clamped);
+                          setActionMsg(`Total love updated to ${clamped.toLocaleString()}.`);
+                        } else {
+                          setActionMsg(`Please enter a valid non-negative number up to ${FIELD_LIMITS.loveAmountMax.toLocaleString()}.`);
+                          return;
                         }
                       }
                       setConfirmingAction(null);

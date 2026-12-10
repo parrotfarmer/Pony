@@ -17,9 +17,19 @@ import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, 
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../firebase';
 import { UserProfile, UserRole } from '../types/auth';
 import { hasBackendSyncServer } from '../utils/apiEnv';
+import { FIELD_LIMITS, sanitizeHttpUrl, sanitizeText } from '../utils/inputValidation';
 
 const PROFILE_CACHE_PREFIX = 'pony_user_profile_cache_v1_';
 const PROFILE_CACHE_TTL_MS = 60 * 60 * 1000; // 60 minutes
+
+function sanitizeUserProfile(raw: UserProfile): UserProfile {
+  return {
+    ...raw,
+    email: sanitizeText(raw.email, FIELD_LIMITS.email, { trim: true }),
+    displayName: sanitizeText(raw.displayName, FIELD_LIMITS.displayName, { trim: true }) || 'Pony Steward',
+    photoURL: raw.photoURL ? (sanitizeHttpUrl(raw.photoURL) || undefined) : undefined,
+  };
+}
 
 function readCachedProfile(uid: string): { profile: UserProfile; fresh: boolean } | null {
   try {
@@ -151,14 +161,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
         const effectiveRole: UserRole = isSeededAdmin ? 'admin' : (existingData.role === 'admin' ? 'admin' : 'user');
 
-        const updated = { ...existingData, role: effectiveRole };
+        const updated = sanitizeUserProfile({ ...existingData, role: effectiveRole });
         writeCachedProfile(updated);
         setProfile(updated);
         return updated;
       } else {
         const initialRole: UserRole = isSeededAdmin ? 'admin' : 'user';
 
-        const newProfile: UserProfile = {
+        const newProfile: UserProfile = sanitizeUserProfile({
           uid: firebaseUser.uid,
           email: firebaseUser.email || '',
           displayName: firebaseUser.displayName || 'Pony Steward',
@@ -166,7 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           role: initialRole,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
-        };
+        });
 
         try {
           await setDoc(userRef, newProfile);
@@ -187,11 +197,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await enforceBannedSignOut(firebaseUser.uid);
           throw new Error(BANNED_ACCOUNT_MESSAGE);
         }
-        setProfile(cached.profile);
-        return cached.profile;
+        const safeCached = sanitizeUserProfile(cached.profile);
+        setProfile(safeCached);
+        return safeCached;
       }
       
-      const fallbackProfile: UserProfile = {
+      const fallbackProfile: UserProfile = sanitizeUserProfile({
         uid: firebaseUser.uid,
         email: firebaseUser.email || '',
         displayName: firebaseUser.displayName || 'Pony Steward',
@@ -199,7 +210,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: 'user',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-      };
+      });
 
       writeCachedProfile(fallbackProfile);
       setProfile(fallbackProfile);
@@ -325,10 +336,12 @@ function formatAuthError(err: any, fallbackMessage: string): Error {
 
   const registerWithEmail = async (email: string, pass: string, displayName: string) => {
     setBannedNotice(null);
+    const cleanEmail = sanitizeText(email, FIELD_LIMITS.email, { trim: true });
+    const cleanName = sanitizeText(displayName, FIELD_LIMITS.displayName, { trim: true });
     try {
-      const res = await createUserWithEmailAndPassword(auth, email.trim(), pass);
-      if (displayName) {
-        await updateProfile(res.user, { displayName });
+      const res = await createUserWithEmailAndPassword(auth, cleanEmail, pass);
+      if (cleanName) {
+        await updateProfile(res.user, { displayName: cleanName });
       }
       await fetchOrCreateProfile(res.user, true);
     } catch (err: any) {
@@ -341,8 +354,9 @@ function formatAuthError(err: any, fallbackMessage: string): Error {
 
   const signInWithEmail = async (email: string, pass: string) => {
     setBannedNotice(null);
+    const cleanEmail = sanitizeText(email, FIELD_LIMITS.email, { trim: true });
     try {
-      const res = await signInWithEmailAndPassword(auth, email.trim(), pass);
+      const res = await signInWithEmailAndPassword(auth, cleanEmail, pass);
       await fetchOrCreateProfile(res.user, true);
     } catch (err: any) {
       if (!EXPECTED_INPUT_AUTH_CODES.has(err?.code)) {
@@ -353,7 +367,7 @@ function formatAuthError(err: any, fallbackMessage: string): Error {
   };
 
   const resetPassword = async (email: string) => {
-    const cleanEmail = (email || '').trim();
+    const cleanEmail = sanitizeText(email, FIELD_LIMITS.email, { trim: true });
     if (!cleanEmail) {
       throw new Error('Please enter your email address to receive a password reset link.');
     }

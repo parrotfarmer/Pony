@@ -18,6 +18,15 @@ import { TermsOfServiceModal } from './TermsOfServiceModal';
 import { useSettings } from '../context/SettingsContext';
 import { resizeImageToMax } from '../utils/imageUtils';
 import { getSortedStatuses } from '../utils/calculations';
+import {
+  FIELD_LIMITS,
+  isSafeImageSrc,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizePonyPayload,
+  sanitizeText,
+  toSafeCssUrl,
+} from '../utils/inputValidation';
 
 interface OnboardingSplashModalProps {
   isOpen: boolean;
@@ -113,10 +122,11 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
     const defaultStatusId = getSortedStatuses(statuses)[0]?.id || 'active';
     const nowIso = new Date().toISOString();
     const todayDate = nowIso.split('T')[0];
+    const cleanPonyName = sanitizeText(ponyName, FIELD_LIMITS.ponyName) || 'Pony';
 
-    const newPony: PonyNode = {
+    const newPony: PonyNode = sanitizePonyPayload({
       id: `pony-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: ponyName.trim().slice(0, 128),
+      name: cleanPonyName,
       species: species.trim() || '',
       element: element.trim() || '',
       location: location.trim() || '',
@@ -146,11 +156,11 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
       isOriginalAdmin: false,
       allowedViewerPonyIds: [],
       loveSplits: [],
-    };
+    }, cleanPonyName);
 
-    if (onUpdateProfileDisplayName && user && ponyName.trim()) {
+    if (onUpdateProfileDisplayName && user && cleanPonyName) {
       try {
-        await onUpdateProfileDisplayName(ponyName.trim());
+        await onUpdateProfileDisplayName(sanitizeText(cleanPonyName, FIELD_LIMITS.displayName) || cleanPonyName);
       } catch (err) {
         console.warn('Profile name sync:', err);
       }
@@ -226,15 +236,16 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
   };
 
   const effectiveBorderColor = theme.transparentAllBorders ? 'transparent' : theme.borderColor;
+  const safeWebsiteBgCss = adminSettings.websiteBgImage ? toSafeCssUrl(adminSettings.websiteBgImage) : undefined;
 
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-4 animate-in fade-in duration-300"
       style={{
         backgroundColor: theme.bgColor,
-        ...(adminSettings.websiteBgImage
+        ...(safeWebsiteBgCss
           ? {
-              backgroundImage: `url("${adminSettings.websiteBgImage.replace(/["\\\n\r]/g, '')}")`,
+              backgroundImage: safeWebsiteBgCss,
               backgroundSize: 'cover',
               backgroundPosition: 'center',
               backgroundRepeat: 'no-repeat',
@@ -401,9 +412,10 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     autoComplete="name"
                     type="text"
                     required
+                    maxLength={FIELD_LIMITS.displayName}
                     placeholder=""
                     value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
+                    onChange={(e) => setDisplayName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.displayName))}
                     className="w-full border rounded-xl px-3 py-2 focus:outline-none"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   />
@@ -418,9 +430,10 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                   autoComplete="email"
                   type="email"
                   required
+                  maxLength={FIELD_LIMITS.email}
                   placeholder=""
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => setEmail(sanitizeLiveInput(e.target.value, FIELD_LIMITS.email))}
                   className="w-full border rounded-xl px-3 py-2 focus:outline-none"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                 />
@@ -451,9 +464,10 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'}
                     type="password"
                     required
+                    maxLength={FIELD_LIMITS.password}
                     placeholder=""
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => setPassword(e.target.value.slice(0, FIELD_LIMITS.password))}
                     className="w-full border rounded-xl px-3 py-2 focus:outline-none"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   />
@@ -587,16 +601,16 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
               {/* Name & Avatar Icon */}
               <div className="flex items-center gap-3">
                 <div className="relative group/icon w-14 h-14 flex-shrink-0">
-                  {avatarIcon.startsWith('data:image') || avatarIcon.startsWith('http') || isEditingEmoticon ? (
+                  {isSafeImageSrc(avatarIcon) || isEditingEmoticon ? (
                     isEditingEmoticon ? (
                       <input
                         id="onboard-avatar-emoticon"
                         name="avatarEmoticon"
                         type="text"
                         autoFocus
-                        maxLength={24}
-                        value={avatarIcon.startsWith('data:image') || avatarIcon.startsWith('http') ? '' : avatarIcon}
-                        onChange={(e) => setAvatarIcon(e.target.value)}
+                        maxLength={FIELD_LIMITS.emoticon}
+                        value={isSafeImageSrc(avatarIcon) ? '' : avatarIcon}
+                        onChange={(e) => setAvatarIcon(sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon))}
                         onBlur={() => setIsEditingEmoticon(false)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === 'Escape') setIsEditingEmoticon(false);
@@ -608,7 +622,7 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                       />
                     ) : (
                       <img
-                        src={avatarIcon}
+                        src={sanitizeImageSrc(avatarIcon)}
                         alt="Preview"
                         className="w-full h-full rounded-xl object-cover border"
                         style={{ borderColor: effectiveBorderColor }}
@@ -627,14 +641,14 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                       {avatarIcon}
                     </div>
                   )}
-                  {adminSettings.allowAvatarImageUpload && !avatarIcon.startsWith('data:image') && !avatarIcon.startsWith('http') && !isEditingEmoticon && (
+                  {adminSettings.allowAvatarImageUpload && !isSafeImageSrc(avatarIcon) && !isEditingEmoticon && (
                     <label htmlFor="onboard-avatar-file-upload" className="absolute inset-0 flex items-center justify-center bg-black/60 rounded-xl opacity-0 group-hover/icon:opacity-100 transition-opacity cursor-pointer" title="Upload custom avatar image">
                       <Upload className="w-4 h-4 text-white" />
                       <input
                         id="onboard-avatar-file-upload"
                         name="avatarFileUpload"
                         type="file"
-                        accept="image/*"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
                         className="hidden"
                         onChange={handleIconUpload}
                       />
@@ -664,9 +678,10 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     name="ponyName"
                     type="text"
                     required
+                    maxLength={FIELD_LIMITS.ponyName}
                     placeholder=""
                     value={ponyName}
-                    onChange={(e) => setPonyName(e.target.value)}
+                    onChange={(e) => setPonyName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.ponyName))}
                     className="w-full border rounded-lg px-3 py-2 font-bold focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   />
@@ -683,8 +698,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-species"
                     name="species"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={species}
-                    onChange={(e) => setSpecies(e.target.value)}
+                    onChange={(e) => setSpecies(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   />
@@ -697,8 +713,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-element"
                     name="element"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={element}
-                    onChange={(e) => setElement(e.target.value)}
+                    onChange={(e) => setElement(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                   />
@@ -715,8 +732,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-favoriteTreat"
                     name="favoriteTreat"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={favoriteTreat}
-                    onChange={(e) => setFavoriteTreat(e.target.value)}
+                    onChange={(e) => setFavoriteTreat(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                     placeholder=""
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -730,8 +748,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-hobby"
                     name="hobby"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={hobby}
-                    onChange={(e) => setHobby(e.target.value)}
+                    onChange={(e) => setHobby(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                     placeholder=""
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -745,8 +764,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-personality"
                     name="personality"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={personality}
-                    onChange={(e) => setPersonality(e.target.value)}
+                    onChange={(e) => setPersonality(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                     placeholder=""
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -760,8 +780,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-magicalAffinity"
                     name="magicalAffinity"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={magicalAffinity}
-                    onChange={(e) => setMagicalAffinity(e.target.value)}
+                    onChange={(e) => setMagicalAffinity(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                     placeholder=""
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -779,8 +800,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-cutieMark"
                     name="cutieMark"
                     type="text"
+                    maxLength={FIELD_LIMITS.cutieMark}
                     value={cutieMark}
-                    onChange={(e) => setCutieMark(e.target.value)}
+                    onChange={(e) => setCutieMark(sanitizeLiveInput(e.target.value, FIELD_LIMITS.cutieMark))}
                     placeholder=""
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -794,8 +816,9 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
                     id="onboard-location"
                     name="location"
                     type="text"
+                    maxLength={FIELD_LIMITS.shortField}
                     value={location}
-                    onChange={(e) => setLocation(e.target.value)}
+                    onChange={(e) => setLocation(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                     placeholder=""
                     className="w-full border rounded-lg px-3 py-2 focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -805,15 +828,21 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
 
               {/* Backstory */}
               <div>
-                <label htmlFor="onboard-backstory" className="text-[10px] font-bold uppercase mb-0.5 block opacity-70" style={{ color: theme.textColor }}>
-                  Backstory
-                </label>
+                <div className="flex items-center justify-between mb-0.5">
+                  <label htmlFor="onboard-backstory" className="text-[10px] font-bold uppercase block opacity-70" style={{ color: theme.textColor }}>
+                    Backstory
+                  </label>
+                  <span className="text-[10px] opacity-55" style={{ color: theme.textColor }}>
+                    {backstory.length}/{FIELD_LIMITS.backstory}
+                  </span>
+                </div>
                 <textarea
                   id="onboard-backstory"
                   name="backstory"
                   rows={2}
+                  maxLength={FIELD_LIMITS.backstory}
                   value={backstory}
-                  onChange={(e) => setBackstory(e.target.value)}
+                  onChange={(e) => setBackstory(sanitizeLiveInput(e.target.value, FIELD_LIMITS.backstory, true))}
                   placeholder=""
                   className="w-full border rounded-lg p-2.5 focus:outline-none resize-none theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
@@ -822,14 +851,20 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
 
               {/* Information & Notes */}
               <div>
-                <label htmlFor="onboard-notes" className="font-medium block mb-1 opacity-70" style={{ color: theme.textColor }}>Notes</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="onboard-notes" className="font-medium block opacity-70" style={{ color: theme.textColor }}>Notes</label>
+                  <span className="text-[10px] opacity-55" style={{ color: theme.textColor }}>
+                    {notes.length}/{FIELD_LIMITS.notes}
+                  </span>
+                </div>
                 <textarea
                   id="onboard-notes"
                   name="notes"
                   rows={3}
+                  maxLength={FIELD_LIMITS.notes}
                   placeholder=""
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => setNotes(sanitizeLiveInput(e.target.value, FIELD_LIMITS.notes, true))}
                   className="w-full border rounded-lg p-2.5 focus:outline-none resize-none theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                 />
@@ -869,7 +904,13 @@ export const OnboardingSplashModal: React.FC<OnboardingSplashModalProps> = ({
         imageSrc={cropperRawImage}
         onClose={() => setCropperRawImage(null)}
         onCropComplete={(croppedDataUrl) => {
-          setAvatarIcon(croppedDataUrl);
+          const safeUrl = sanitizeImageSrc(croppedDataUrl);
+          if (!safeUrl) {
+            setUploadError('Invalid cropped image output.');
+            setCropperRawImage(null);
+            return;
+          }
+          setAvatarIcon(safeUrl);
           setCropperRawImage(null);
         }}
         title="Crop & Zoom Avatar Image"

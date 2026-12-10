@@ -52,6 +52,20 @@ import { useSettings } from './context/SettingsContext';
 import { doc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, getDocs } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { stripUndefined, sanitizeFirestoreId } from './utils/firestoreHelpers';
+import {
+  FIELD_LIMITS,
+  clampFiniteNumber,
+  isSafeImageSrc,
+  sanitizeConnectionPayload,
+  sanitizeDateString,
+  sanitizeHeadersPayload,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizePonyPayload,
+  sanitizeStatusPayload,
+  sanitizeText,
+  toSafeCssUrl,
+} from './utils/inputValidation';
 import { Sparkles, Sliders, Plus, Eye, PieChart, ShieldCheck, Search, X, Upload } from 'lucide-react';
 
 const STORAGE_KEY_PONIES = 'pony_network_nodes_clean_v5';
@@ -315,6 +329,7 @@ export default function App() {
   const { user, loading: authLoading, isAdmin: authIsAdmin, bannedNotice, clearBannedNotice } = useAuth();
   const [isSimulatingNonAdmin, setIsSimulatingNonAdmin] = useState(false);
   const isAdmin = authIsAdmin && !isSimulatingNonAdmin;
+  const [networkNotice, setNetworkNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
 
   // 3. Search & Sort State
@@ -713,15 +728,16 @@ export default function App() {
 
     const nowIso = new Date().toISOString();
     const isOwnerOrAdmin = authIsAdmin || payload.ownerId === user.uid;
+    const sanitizedForFlush = sanitizePonyPayload(payload, payload.name || 'Pony', { trim: true });
     const coreData = isOwnerOrAdmin
       ? stripUndefined({
-          ...payload,
-          lastAccruedDate: payload.lastAccruedDate || todayStr,
-          lastAccruedAt: payload.lastAccruedAt || nowIso,
+          ...sanitizedForFlush,
+          lastAccruedDate: sanitizedForFlush.lastAccruedDate || todayStr,
+          lastAccruedAt: sanitizedForFlush.lastAccruedAt || nowIso,
         })
       : stripUndefined({
-          totalOverallLove: payload.totalOverallLove ?? 0,
-          currentLoveTotal: payload.currentLoveTotal ?? 0,
+          totalOverallLove: sanitizedForFlush.totalOverallLove ?? 0,
+          currentLoveTotal: sanitizedForFlush.currentLoveTotal ?? 0,
         });
 
     try {
@@ -1335,13 +1351,14 @@ export default function App() {
   }, [user, isAdmin, statuses, badgePagesMap, legacyBadgePagesMap, ownedBadgeStatusIds]);
 
   // Pony Handlers - moving one pony moves only that pony (Firebase Auth required)
-  const handleUpdatePony = useCallback((updatedPony: PonyNode) => {
+  const handleUpdatePony = useCallback((rawUpdatedPony: PonyNode) => {
     if (!user || !db) {
       setIsAuthModalOpen(true);
       return;
     }
     const nowMs = Date.now();
-    const prevSelf = latestPoniesRef.current.find((p) => p.id === updatedPony.id);
+    const prevSelf = latestPoniesRef.current.find((p) => p.id === rawUpdatedPony.id);
+    const updatedPony = sanitizePonyPayload(rawUpdatedPony, prevSelf?.name || 'Pony', { trim: false });
     const rateChanged =
       prevSelf &&
       (prevSelf.status !== updatedPony.status ||
@@ -1415,8 +1432,9 @@ export default function App() {
 
   const handleUpdateHeaders = useCallback((nextHeaders: EditableHeaders) => {
     if (!isAdmin) return;
-    setHeaders(nextHeaders);
-    syncNetworkStateToFirestore({ headers: nextHeaders });
+    const safeHeaders = sanitizeHeadersPayload(nextHeaders);
+    setHeaders(safeHeaders);
+    syncNetworkStateToFirestore({ headers: safeHeaders });
   }, [isAdmin, syncNetworkStateToFirestore]);
 
   const handleToggleLayoutLock = useCallback(() => {
@@ -1429,8 +1447,9 @@ export default function App() {
     });
   }, [isAdmin, syncNetworkStateToFirestore]);
 
-  const handleUpdateStatuses = useCallback((nextStatuses: CustomStatus[]) => {
+  const handleUpdateStatuses = useCallback((rawNextStatuses: CustomStatus[]) => {
     if (!user || !authIsAdmin || !db) return;
+    const nextStatuses = rawNextStatuses.slice(0, 200).map(sanitizeStatusPayload);
     const { ponies: settledPonies, changedPonies } = reconcilePoniesAccrual(
       latestPoniesRef.current,
       latestConnectionsRef.current,
@@ -1535,8 +1554,13 @@ export default function App() {
     return changedPonies.length;
   }, [user, authIsAdmin]);
 
-  const handleGiveTreat = useCallback((ponyId: string, amount: number) => {
+  const handleGiveTreat = useCallback((ponyId: string, rawAmount: number) => {
     if (!isAdmin) return;
+    const amount = clampFiniteNumber(rawAmount, 0, FIELD_LIMITS.loveAmountMax, 0);
+    if (amount <= 0) {
+      setNetworkNotice({ type: 'error', text: 'Treat amount must be a positive finite number.' });
+      return;
+    }
     
     // Validate treat against reservoir balance
     const totalInflowAccumulated = ponies.reduce((sum, p) => {
@@ -1566,7 +1590,7 @@ export default function App() {
     const netAccumulated = grossReservoir - totalPayoutsAccumulated - totalTreats;
     
     if (amount > netAccumulated) {
-      alert(`Cannot grant treat: insufficient reservoir balance. Available: ${Math.round(netAccumulated)}`);
+      setNetworkNotice({ type: 'error', text: `Cannot grant treat: insufficient reservoir balance. Available: ${Math.round(netAccumulated)}` });
       return;
     }
 
@@ -1592,12 +1616,13 @@ export default function App() {
     syncNetworkStateToFirestore({ reservoirDeductions: nextDeductions }, true);
   }, [isAdmin, ponies, statuses, targetDate, livePulseTick, connections, archivedLove, reservoirDeductions, queuePonySync, syncNetworkStateToFirestore, runTimeBasedAccrual]);
 
-  const handleUpdatePayout = useCallback((ponyId: string, percentage: number) => {
+  const handleUpdatePayout = useCallback((ponyId: string, rawPercentage: number) => {
     if (!isAdmin) return;
+    const percentage = clampFiniteNumber(rawPercentage, 0, 100, 0);
     
     const currentSum = ponies.reduce((sum, p) => sum + (p.id === ponyId ? 0 : (p.payoutPercentage || 0)), 0);
     if (currentSum + percentage > 100) {
-      alert('Total payout percentage cannot exceed 100%.');
+      setNetworkNotice({ type: 'error', text: 'Total payout percentage cannot exceed 100%.' });
       return;
     }
 
@@ -1640,7 +1665,7 @@ export default function App() {
 
   const handleDeletePony = useCallback((id: string) => {
     if (!isAdmin) {
-      alert('Deletion is restricted to administrators.');
+      setNetworkNotice({ type: 'error', text: 'Deletion is restricted to administrators.' });
       return;
     }
     const targetPony = ponies.find(p => p.id === id);
@@ -1729,15 +1754,16 @@ export default function App() {
   }, [isAdmin, effectiveOwnedCount, adminSettings.allowUserAddPony, maxAllowedPonies]);
 
   const handleAddPony = useCallback(
-    (newPony: PonyNode, connectToId?: string, connType: ConnectionType = 'friendship') => {
+    (rawNewPony: PonyNode, connectToId?: string, connType: ConnectionType = 'friendship') => {
       if (!canUserAddPony) return;
       if (!user || !db) {
         setIsAuthModalOpen(true);
         return;
       }
+      const newPony = sanitizePonyPayload(rawNewPony, 'New Pony');
       const safeId = sanitizeFirestoreId(newPony.id, 'pony');
       const effectiveOwnerId = newPony.ownerId || user.uid;
-      const effectiveOwnerName = newPony.ownerName || user.displayName || 'Community Member';
+      const effectiveOwnerName = sanitizeText(newPony.ownerName || user.displayName || 'Community Member', FIELD_LIMITS.displayName) || 'Community Member';
       const isFirst = latestPoniesRef.current.length === 0;
       const hasExistingOwnedPony = latestPoniesRef.current.some((p) => p.ownerId === effectiveOwnerId);
       const nowIso = new Date().toISOString();
@@ -1749,7 +1775,7 @@ export default function App() {
         isMainPony: newPony.isMainPony !== undefined ? newPony.isMainPony : !hasExistingOwnedPony,
         ownerId: effectiveOwnerId,
         ownerName: effectiveOwnerName,
-        startDate: newPony.startDate || targetDate || nowDate,
+        startDate: sanitizeDateString(newPony.startDate, targetDate || nowDate),
         totalOverallLove: newPony.totalOverallLove ?? 0,
         currentLoveTotal: newPony.currentLoveTotal ?? 0,
         lastAccruedDate: newPony.lastAccruedDate || nowDate,
@@ -1864,14 +1890,14 @@ export default function App() {
       }
 
       const connId = sanitizeFirestoreId(`conn-${sourceId}-${targetId}-${Date.now().toString().slice(-4)}`, 'conn');
-      const newConn: WebConnection = {
+      const newConn: WebConnection = sanitizeConnectionPayload({
         id: connId,
         source: sourceId,
         target: targetId,
         connectionType: type,
         strength: 3,
         startDate: new Date().toISOString().split('T')[0],
-      };
+      });
       setConnections((prev) => [...prev, newConn]);
       setDoc(doc(db, 'connections', connId), stripUndefined(newConn)).catch((err) => {
         console.warn('Firestore create connection error:', err);
@@ -2036,14 +2062,25 @@ export default function App() {
     const timer = setTimeout(() => {
       void (async () => {
         try {
-          const summary = ponies.map((p) => ({
-            id: p.id,
-            name: p.name,
-            species: p.species,
-            element: p.element,
-            avatarIcon: p.avatarIcon && !p.avatarIcon.startsWith('data:image') ? p.avatarIcon : '💖',
-            ownerName: p.ownerName || '',
-          }));
+          const summary = ponies.slice(0, FIELD_LIMITS.importMaxItems).map((p) => {
+            const safeImg = sanitizeImageSrc(p.avatarIcon);
+            const cleanAvatar =
+              safeImg && !safeImg.toLowerCase().startsWith('data:')
+                ? safeImg.slice(0, 512)
+                : p.avatarIcon &&
+                    !p.avatarIcon.trim().toLowerCase().startsWith('data:') &&
+                    !p.avatarIcon.trim().toLowerCase().startsWith('javascript:')
+                  ? sanitizeText(p.avatarIcon, FIELD_LIMITS.emoticon) || '💖'
+                  : '💖';
+            return {
+              id: p.id,
+              name: p.name,
+              species: p.species,
+              element: p.element,
+              avatarIcon: cleanAvatar,
+              ownerName: p.ownerName || '',
+            };
+          });
           const idToken = await user.getIdToken();
           const res = await fetch('/api/sync-ponies', {
             method: 'POST',
@@ -2444,51 +2481,82 @@ export default function App() {
       return;
     }
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (file.size > FIELD_LIMITS.importMaxBytes) {
+      setNetworkNotice({ type: 'error', text: 'Import file exceeds the 2 MB maximum size limit.' });
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => {
+      setNetworkNotice({ type: 'error', text: 'Failed to read selected JSON file.' });
+    };
     reader.onload = (event) => {
       try {
         const json = JSON.parse(event.target?.result as string);
+        if (!json || typeof json !== 'object' || Array.isArray(json)) {
+          setNetworkNotice({ type: 'error', text: 'Invalid network export structure.' });
+          return;
+        }
         if (json.ponies && Array.isArray(json.ponies)) {
-          setPonies(json.ponies);
+          const sanitizedPonies = (json.ponies as PonyNode[])
+            .slice(0, FIELD_LIMITS.importMaxItems)
+            .filter((p) => p && typeof p === 'object')
+            .map((p) => {
+              const safeId = sanitizeFirestoreId(String(p.id || ''), 'pony');
+              return sanitizePonyPayload({ ...p, id: safeId, ownerId: sanitizeText(p.ownerId, 128) || user?.uid }, 'Pony');
+            });
+          setPonies(sanitizedPonies);
           if (user && authIsAdmin && db) {
             const batch = writeBatch(db);
-            (json.ponies as PonyNode[]).forEach((p) => {
-              const safeId = sanitizeFirestoreId(p.id, 'pony');
-              batch.set(doc(db, 'ponies', safeId), stripUndefined({ ...p, id: safeId, ownerId: p.ownerId || user.uid }), { merge: true });
+            sanitizedPonies.forEach((p) => {
+              batch.set(doc(db, 'ponies', p.id), stripUndefined({ ...p, ownerId: p.ownerId || user.uid }), { merge: true });
             });
             batch.commit().catch(() => {});
           }
         }
         if (json.connections && Array.isArray(json.connections)) {
-          setConnections(json.connections);
+          const sanitizedConns = (json.connections as WebConnection[])
+            .slice(0, FIELD_LIMITS.importMaxItems)
+            .filter((c) => c && typeof c === 'object')
+            .map((c) => {
+              const safeId = sanitizeFirestoreId(String(c.id || ''), 'conn');
+              return sanitizeConnectionPayload({ ...c, id: safeId });
+            });
+          setConnections(sanitizedConns);
           if (user && authIsAdmin && db) {
             const batch = writeBatch(db);
-            (json.connections as WebConnection[]).forEach((c) => {
-              const safeId = sanitizeFirestoreId(c.id, 'conn');
-              batch.set(doc(db, 'connections', safeId), stripUndefined({ ...c, id: safeId }), { merge: true });
+            sanitizedConns.forEach((c) => {
+              batch.set(doc(db, 'connections', c.id), stripUndefined(c), { merge: true });
             });
             batch.commit().catch(() => {});
           }
         }
-        if (json.statuses && Array.isArray(json.statuses)) handleUpdateStatuses(json.statuses);
-        if (json.headers) handleUpdateHeaders(json.headers);
-        if (json.loveToPowerRatio) {
-          setLoveToPowerRatio(json.loveToPowerRatio);
-          syncNetworkStateToFirestore({ loveToPowerRatio: json.loveToPowerRatio }, true);
+        if (json.statuses && Array.isArray(json.statuses)) {
+          handleUpdateStatuses((json.statuses as CustomStatus[]).slice(0, 200));
         }
-        if (json.targetDate) {
-          setTargetDate(json.targetDate);
-          syncNetworkStateToFirestore({ targetDate: json.targetDate }, true);
+        if (json.headers && typeof json.headers === 'object' && !Array.isArray(json.headers)) {
+          handleUpdateHeaders(json.headers as EditableHeaders);
         }
-        if (json.destinationScope) setDestinationScope(json.destinationScope);
-        alert('Network data imported successfully!');
-      } catch (err) {
-        alert('Invalid JSON file format.');
+        if (json.loveToPowerRatio !== undefined) {
+          const safeRatio = clampFiniteNumber(json.loveToPowerRatio, 0.01, 10000, 3.5);
+          setLoveToPowerRatio(safeRatio);
+          syncNetworkStateToFirestore({ loveToPowerRatio: safeRatio }, true);
+        }
+        if (typeof json.targetDate === 'string' && json.targetDate) {
+          const safeDate = sanitizeDateString(json.targetDate, todayStr);
+          setTargetDate(safeDate);
+          syncNetworkStateToFirestore({ targetDate: safeDate }, true);
+        }
+        if (typeof json.destinationScope === 'string' && json.destinationScope) {
+          setDestinationScope(sanitizeText(json.destinationScope, 128) || 'all');
+        }
+        setNetworkNotice({ type: 'success', text: 'Network data imported and sanitized successfully!' });
+      } catch {
+        setNetworkNotice({ type: 'error', text: 'Invalid JSON file format.' });
       }
     };
     reader.readAsText(file);
-    e.target.value = '';
   };
 
   const fullDetailPony = useMemo(() => {
@@ -2735,15 +2803,16 @@ export default function App() {
         color: theme.textColor,
       }}
     >
-      {adminSettings.websiteBgImage && (
-        <div
-          aria-hidden="true"
-          className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat"
-          style={{
-            backgroundImage: `url("${adminSettings.websiteBgImage.replace(/["\\\n\r]/g, '')}")`,
-          }}
-        />
-      )}
+      {(() => {
+        const safeWebsiteBgUrl = toSafeCssUrl(adminSettings.websiteBgImage);
+        return safeWebsiteBgUrl ? (
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat"
+            style={{ backgroundImage: safeWebsiteBgUrl }}
+          />
+        ) : null;
+      })()}
       {/* 1. App Bar with Live Search & Single Settings Button (Contains Add Pony, Numbers, Statuses, Import/Export) */}
       <Navbar
         searchQuery={searchQuery}
@@ -2876,8 +2945,9 @@ export default function App() {
                   id="ledger-matrix-title"
                   name="matrixTitle"
                   type="text"
+                  maxLength={FIELD_LIMITS.headerTitle}
                   value={headers.matrixTitle}
-                  onChange={(e) => handleUpdateHeaders({ ...headers, matrixTitle: e.target.value })}
+                  onChange={(e) => handleUpdateHeaders({ ...headers, matrixTitle: sanitizeLiveInput(e.target.value, FIELD_LIMITS.headerTitle) })}
                   className="text-sm font-bold bg-transparent border-b border-transparent focus:outline-none"
                   style={{ color: theme.textColor }}
                   title="Click to rename"
@@ -2893,8 +2963,9 @@ export default function App() {
                   id="ledger-search-query"
                   name="ledgerSearchQuery"
                   type="text"
+                  maxLength={FIELD_LIMITS.searchQuery}
                   value={ledgerSearchQuery}
-                  onChange={(e) => setLedgerSearchQuery(e.target.value)}
+                  onChange={(e) => setLedgerSearchQuery(sanitizeLiveInput(e.target.value, FIELD_LIMITS.searchQuery))}
                   placeholder="Search ledger..."
                   className="w-full border rounded-xl pl-8 pr-7 py-1.5 text-xs focus:outline-none theme-border-hover"
                   style={{
@@ -3010,9 +3081,9 @@ export default function App() {
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2">
                         <div className="relative group/icon-ledger w-7 h-7 flex-shrink-0">
-                          {pony.avatarIcon && pony.avatarIcon.startsWith('data:image') ? (
+                          {pony.avatarIcon && isSafeImageSrc(pony.avatarIcon) ? (
                             <img 
-                              src={pony.avatarIcon} 
+                              src={sanitizeImageSrc(pony.avatarIcon)} 
                               alt="Icon" 
                               className="w-full h-full rounded-lg object-cover border shadow-sm"
                               style={{ borderColor: effBorder }}
@@ -3022,8 +3093,9 @@ export default function App() {
                               id={`ledger-icon-${pony.id}`}
                               name={`ledger-icon-${pony.id}`}
                               type="text"
+                              maxLength={FIELD_LIMITS.emoticon}
                               value={pony.avatarIcon || '💖'}
-                              onChange={(e) => handleUpdatePony({ ...pony, avatarIcon: e.target.value })}
+                              onChange={(e) => handleUpdatePony({ ...pony, avatarIcon: sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon) })}
                               className="w-full h-full rounded-lg border text-center text-sm focus:outline-none"
                               style={{ backgroundColor: theme.bgColor, borderColor: effBorder, color: theme.textColor }}
                               title="Click to edit icon"
@@ -3037,7 +3109,7 @@ export default function App() {
                                 id={`ledger-upload-${pony.id}`}
                                 name={`ledger-upload-${pony.id}`}
                                 type="file" 
-                                accept="image/*" 
+                                accept="image/png,image/jpeg,image/webp,image/gif" 
                                 className="hidden" 
                                 onChange={async (e) => {
                                   const file = e.target.files?.[0];
@@ -3048,7 +3120,7 @@ export default function App() {
                                     handleUpdatePony({ ...pony, avatarIcon: resized });
                                   } catch (err: any) {
                                     console.error(err);
-                                    alert(err?.message || 'Could not load selected image. Please try another image.');
+                                    setNetworkNotice({ type: 'error', text: err?.message || 'Could not load selected image. Please try another image.' });
                                   }
                                 }} 
                               />
@@ -3060,8 +3132,9 @@ export default function App() {
                             id={`ledger-name-${pony.id}`}
                             name={`ledger-name-${pony.id}`}
                             type="text"
+                            maxLength={FIELD_LIMITS.ponyName}
                             value={pony.name}
-                            onChange={(e) => handleUpdatePony({ ...pony, name: e.target.value })}
+                            onChange={(e) => handleUpdatePony({ ...pony, name: sanitizeLiveInput(e.target.value, FIELD_LIMITS.ponyName) })}
                             className="font-bold block leading-tight bg-transparent border-b border-transparent focus:outline-none w-28"
                             style={{ color: theme.textColor }}
                             title="Click to rename"
@@ -3112,7 +3185,7 @@ export default function App() {
                           onChange={(e) =>
                             handleUpdatePony({
                               ...pony,
-                              startDate: e.target.value,
+                              startDate: sanitizeDateString(e.target.value, pony.startDate),
                               customDaysOverride: null,
                             })
                           }
@@ -3130,9 +3203,10 @@ export default function App() {
                             name={`ledger-days-${pony.id}`}
                             type="number"
                             min="0"
+                            max={FIELD_LIMITS.daysOverrideMax}
                             value={pony.customDaysOverride !== null && pony.customDaysOverride !== undefined ? pony.customDaysOverride : days}
                             onChange={(e) => {
-                              const val = e.target.value === '' ? null : Number(e.target.value);
+                              const val = e.target.value === '' ? null : clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.daysOverrideMax, 0);
                               handleUpdatePony({ ...pony, customDaysOverride: val });
                             }}
                             className="w-12 border rounded px-1 py-0.5 text-right text-[11px] focus:outline-none"
@@ -3186,7 +3260,7 @@ export default function App() {
                                 max="100"
                                 step="0.01"
                                 value={pony.payoutPercentage || 0}
-                                onChange={(e) => handleUpdatePayout(pony.id, Number(e.target.value) || 0)}
+                                onChange={(e) => handleUpdatePayout(pony.id, clampFiniteNumber(e.target.value, 0, 100, 0))}
                                 className="w-14 border rounded px-1 py-0.5 text-right text-[10px] font-bold focus:outline-none"
                                 style={{ backgroundColor: theme.bgColor, borderColor: effBorder, color: theme.textColor }}
                               />
@@ -3258,7 +3332,7 @@ export default function App() {
                                   </option>
                                   {unawardedStatuses.map((s) => (
                                     <option key={s.id} value={s.id} style={{ backgroundColor: theme.bgColor, color: theme.textColor }}>
-                                      {s.badgeIcon && !s.badgeIcon.startsWith('data:image') ? `${s.badgeIcon} ` : ''}{s.name}
+                                      {s.badgeIcon && !isSafeImageSrc(s.badgeIcon) && !s.badgeIcon.startsWith('data:') ? `${s.badgeIcon} ` : ''}{s.name}
                                     </option>
                                   ))}
                                 </select>
@@ -3278,7 +3352,7 @@ export default function App() {
                                         }`}
                                         title={isAccepted ? `${s.name}: Accepted by user` : `${s.name}: Awarded (awaiting user click & accept)`}
                                       >
-                                        <span>{s.badgeIcon && !s.badgeIcon.startsWith('data:image') ? s.badgeIcon : '⭐'}</span>
+                                        <span>{s.badgeIcon && !isSafeImageSrc(s.badgeIcon) && !s.badgeIcon.startsWith('data:') ? s.badgeIcon : '⭐'}</span>
                                         <span className="truncate max-w-[75px]">{s.name}</span>
                                         <span className="opacity-75">{isAccepted ? '✓' : '⏳'}</span>
                                         <button
@@ -3515,6 +3589,29 @@ export default function App() {
             onToggleSimulateNonAdmin={() => setIsSimulatingNonAdmin(prev => !prev)}
           />
         </Suspense>
+      )}
+
+      {/* Global Inline Notice / Error Banner */}
+      {networkNotice && (
+        <div
+          role={networkNotice.type === 'error' ? 'alert' : 'status'}
+          className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-[200] border-2 shadow-2xl rounded-2xl px-5 py-3 flex items-center gap-4 ${
+            networkNotice.type === 'error'
+              ? 'border-red-500/60 bg-red-950/95 text-red-100'
+              : 'border-emerald-500/60 bg-emerald-950/95 text-emerald-100'
+          }`}
+        >
+          <span className="text-xs font-bold">{networkNotice.text}</span>
+          <button
+            type="button"
+            onClick={() => setNetworkNotice(null)}
+            className={`px-3 py-1 rounded-lg text-xs font-bold text-white cursor-pointer ${
+              networkNotice.type === 'error' ? 'bg-red-800/80 hover:bg-red-700' : 'bg-emerald-800/80 hover:bg-emerald-700'
+            }`}
+          >
+            Dismiss
+          </button>
+        </div>
       )}
 
       {/* Banned Account Notice Banner */}

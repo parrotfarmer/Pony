@@ -1,12 +1,20 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { CustomStatus, PonyNode } from '../types/pony';
-import { X, Plus, Trash2, Edit3 } from 'lucide-react';
+import { X, Plus, Trash2, Edit3, AlertCircle } from 'lucide-react';
 import { useSettings } from '../context/SettingsContext';
 import { resizeImageToMax } from '../utils/imageUtils';
 import { BadgeSpecialPageModal } from './BadgeSpecialPageModal';
-
-const isImageIcon = (val?: string) =>
-  Boolean(val && (val.startsWith('data:image') || val.startsWith('http')));
+import {
+  FIELD_LIMITS,
+  clampFiniteNumber,
+  isSafeImageSrc,
+  sanitizeAvatarIcon,
+  sanitizeCssColor,
+  sanitizeImageSrc,
+  sanitizeLiveInput,
+  sanitizeStatusPayload,
+  sanitizeText,
+} from '../utils/inputValidation';
 
 interface StatusManagerModalProps {
   isOpen: boolean;
@@ -50,6 +58,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
   const [newBorderIcon, setNewBorderIcon] = useState('🌟');
   const [newBorderColor, setNewBorderColor] = useState('#ec4899');
   const [editingBadgeStatusId, setEditingBadgeStatusId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   // Buffered status edits prevent Firestore onSnapshot re-sorting from stealing input focus while typing
   const [draftStatuses, setDraftStatuses] = useState<CustomStatus[]>(statuses);
@@ -104,7 +113,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
   };
 
   const handleUpdateBorderPrice = (id: string, price: number, commit = false) => {
-    const cleanPrice = Math.max(0, Number(price) || 0);
+    const cleanPrice = clampFiniteNumber(price, 0, FIELD_LIMITS.loveAmountMax, 0);
     setBorderPriceDrafts((prev) => ({ ...prev, [id]: cleanPrice }));
     if (commit) {
       void updateStoreBorder(id, { price: cleanPrice });
@@ -117,19 +126,22 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
 
   const handleAddBorder = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newBorderName.trim()) return;
+    const cleanName = sanitizeText(newBorderName, FIELD_LIMITS.shortField);
+    if (!cleanName) return;
+    const safeColor = sanitizeCssColor(newBorderColor, '#ec4899');
     const newBorder = {
       id: `custom-border-${Date.now()}`,
-      name: newBorderName.trim(),
-      price: Math.max(0, Number(newBorderPrice) || 0),
-      icon: newBorderIcon.trim() || '🌟',
-      borderColor: newBorderColor || '#ec4899',
-      glowColor: newBorderColor || '#ec4899',
+      name: cleanName,
+      price: clampFiniteNumber(newBorderPrice, 0, FIELD_LIMITS.loveAmountMax, 0),
+      icon: sanitizeAvatarIcon(newBorderIcon, '🌟'),
+      borderColor: safeColor,
+      glowColor: safeColor,
       description: 'Custom admin store profile border',
     };
     void addStoreBorder(newBorder);
     setNewBorderName('');
     setNewBorderIcon('🌟');
+    setStatusError(null);
   };
 
   const commitStatusesImmediate = (nextList: CustomStatus[]) => {
@@ -137,31 +149,34 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
       clearTimeout(statusCommitTimerRef.current);
       statusCommitTimerRef.current = null;
     }
-    draftStatusesRef.current = nextList;
-    setDraftStatuses(nextList);
-    onUpdateStatuses(nextList);
+    const sanitized = nextList.map(sanitizeStatusPayload);
+    draftStatusesRef.current = sanitized;
+    setDraftStatuses(sanitized);
+    onUpdateStatuses(sanitized);
   };
 
   const handleAddStatus = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    const cleanName = sanitizeText(newName, FIELD_LIMITS.shortField);
+    if (!cleanName) return;
 
     const id = `status-${Date.now().toString().slice(-4)}`;
-    const newStatus: CustomStatus = {
+    const newStatus = sanitizeStatusPayload({
       id,
-      name: newName.trim(),
-      multiplier: Number(newMultiplier) || 1.0,
-      color: newColor,
-      price: Math.max(0, Number(newPrice) || 0),
-      badgeIcon: newBadgeIcon.trim() || '⭐',
+      name: cleanName,
+      multiplier: clampFiniteNumber(newMultiplier, 0, 100, 1.0),
+      color: sanitizeCssColor(newColor, '#ec4899'),
+      price: clampFiniteNumber(newPrice, 0, FIELD_LIMITS.loveAmountMax, 0),
+      badgeIcon: newBadgeIcon,
       allowMagicAndAccounting: newAllowMagicAndAccounting,
-    };
+    });
 
     commitStatusesImmediate([...draftStatusesRef.current, newStatus]);
     setNewName('');
     setNewMultiplier(1.5);
     setNewPrice(250);
     setNewAllowMagicAndAccounting(false);
+    setStatusError(null);
   };
 
   const handleUpdate = (id: string, updatedFields: Partial<CustomStatus>, immediate = false) => {
@@ -179,15 +194,18 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
     }
     statusCommitTimerRef.current = setTimeout(() => {
       statusCommitTimerRef.current = null;
-      onUpdateStatuses(draftStatusesRef.current);
+      const sanitized = draftStatusesRef.current.map(sanitizeStatusPayload);
+      draftStatusesRef.current = sanitized;
+      onUpdateStatuses(sanitized);
     }, 450);
   };
 
   const handleDelete = (id: string) => {
     if (draftStatusesRef.current.length <= 1) {
-      alert('You must have at least one status in the network.');
+      setStatusError('You must have at least one status in the network.');
       return;
     }
+    setStatusError(null);
     commitStatusesImmediate(draftStatusesRef.current.filter((s) => s.id !== id));
   };
 
@@ -246,6 +264,21 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
 
         {/* Content */}
         <div className="p-6 space-y-5 text-xs overflow-y-auto max-h-[70vh]">
+          {statusError && (
+            <div className="p-2.5 rounded-xl bg-red-950/80 border border-red-500/40 text-red-200 text-xs flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                <span>{statusError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStatusError(null)}
+                className="text-red-300 hover:text-white text-[11px] font-bold cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {activeTab === 'statuses' ? (
             <>
           
@@ -267,9 +300,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                   name="statusName"
                   type="text"
                   required
+                  maxLength={FIELD_LIMITS.shortField}
                   placeholder="e.g. Super Love Bloom"
                   value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
+                  onChange={(e) => setNewName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                   className="w-full border rounded-lg px-3 py-1.5 focus:outline-none theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                 />
@@ -283,10 +317,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                   type="number"
                   step="0.05"
                   min="0"
-                  max="10"
+                  max="100"
                   required
                   value={newMultiplier}
-                  onChange={(e) => setNewMultiplier(Number(e.target.value))}
+                  onChange={(e) => setNewMultiplier(clampFiniteNumber(e.target.value, 0, 100, 0))}
                   className="w-full border rounded-lg px-3 py-1.5 font-bold focus:outline-none theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                 />
@@ -299,9 +333,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                   name="price"
                   type="number"
                   min="0"
+                  max={FIELD_LIMITS.loveAmountMax}
                   step="50"
                   value={newPrice}
-                  onChange={(e) => setNewPrice(Number(e.target.value))}
+                  onChange={(e) => setNewPrice(clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.loveAmountMax, 0))}
                   className="w-full border rounded-lg px-3 py-1.5 font-bold focus:outline-none theme-border-hover"
                   style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                 />
@@ -327,31 +362,38 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                     id="new-status-badge-icon"
                     name="badgeIcon"
                     type="text"
-                    maxLength={3}
-                    value={isImageIcon(newBadgeIcon) ? '🖼️' : newBadgeIcon}
-                    onChange={(e) => setNewBadgeIcon(e.target.value)}
+                    maxLength={FIELD_LIMITS.emoticon}
+                    value={isSafeImageSrc(newBadgeIcon) ? '🖼️' : newBadgeIcon}
+                    onChange={(e) => setNewBadgeIcon(sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon))}
                     placeholder="Icon"
                     className="w-12 border rounded-lg px-1.5 py-1 text-center text-sm font-bold focus:outline-none theme-border-hover"
                     style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                     title="Badge Icon Emoji"
-                    disabled={isImageIcon(newBadgeIcon)}
+                    disabled={isSafeImageSrc(newBadgeIcon)}
                   />
                   <label htmlFor="new-status-badge-upload" className="cursor-pointer">
                     <input
                       id="new-status-badge-upload"
                       name="badgeUpload"
                       type="file"
-                      accept="image/*"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
                       className="hidden"
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         e.target.value = '';
                         if (file) {
+                          setStatusError(null);
                           try {
                             const resized = await resizeImageToMax(file, 400, 400);
-                            setNewBadgeIcon(resized);
-                          } catch (err) {
+                            const safeUrl = sanitizeImageSrc(resized);
+                            if (!safeUrl) {
+                              setStatusError('Invalid or unsupported image file.');
+                              return;
+                            }
+                            setNewBadgeIcon(safeUrl);
+                          } catch (err: any) {
                             console.error(err);
+                            setStatusError(err?.message || 'Could not load selected image.');
                           }
                         }
                       }}
@@ -363,7 +405,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                       Upload Img
                     </span>
                   </label>
-                  {isImageIcon(newBadgeIcon) && (
+                  {isSafeImageSrc(newBadgeIcon) && (
                     <button
                       type="button"
                       onClick={() => setNewBadgeIcon('⚡')}
@@ -423,8 +465,8 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         style={{ backgroundColor: status.color }}
                       />
                       <div className="w-8 h-8 rounded border flex items-center justify-center shrink-0 overflow-hidden" style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor }}>
-                        {isImageIcon(status.badgeIcon) ? (
-                          <img src={status.badgeIcon} alt="" className="w-full h-full object-cover" />
+                        {isSafeImageSrc(status.badgeIcon) ? (
+                          <img src={sanitizeImageSrc(status.badgeIcon)} alt="" className="w-full h-full object-cover" />
                         ) : (
                           <span className="text-sm">{status.badgeIcon || '⭐'}</span>
                         )}
@@ -433,33 +475,41 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         id={`status-icon-${status.id}`}
                         name={`status-icon-${status.id}`}
                         type="text"
-                        value={isImageIcon(status.badgeIcon) ? '🖼️' : status.badgeIcon || '⭐'}
+                        maxLength={FIELD_LIMITS.emoticon}
+                        value={isSafeImageSrc(status.badgeIcon) ? '🖼️' : status.badgeIcon || '⭐'}
                         onChange={(e) =>
-                          handleUpdate(status.id, { badgeIcon: e.target.value })
+                          handleUpdate(status.id, { badgeIcon: sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon) })
                         }
                         onBlur={flushPendingCommits}
                         className="w-10 border rounded text-center text-xs p-1"
                         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                         title="Badge Icon (Emoji or Image URL)"
                         aria-label={`Badge icon for ${status.name}`}
-                        disabled={isImageIcon(status.badgeIcon)}
+                        disabled={isSafeImageSrc(status.badgeIcon)}
                       />
                       <label htmlFor={`status-file-${status.id}`} className="cursor-pointer">
                         <input
                           id={`status-file-${status.id}`}
                           name={`status-file-${status.id}`}
                           type="file"
-                          accept="image/*"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
                           className="hidden"
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             e.target.value = '';
                             if (file) {
+                              setStatusError(null);
                               try {
                                 const resized = await resizeImageToMax(file, 400, 400);
-                                handleUpdate(status.id, { badgeIcon: resized }, true);
-                              } catch (err) {
+                                const safeUrl = sanitizeImageSrc(resized);
+                                if (!safeUrl) {
+                                  setStatusError('Invalid or unsupported image file.');
+                                  return;
+                                }
+                                handleUpdate(status.id, { badgeIcon: safeUrl }, true);
+                              } catch (err: any) {
                                 console.error(err);
+                                setStatusError(err?.message || 'Could not load selected image.');
                               }
                             }
                           }}
@@ -471,7 +521,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                           Img
                         </span>
                       </label>
-                      {isImageIcon(status.badgeIcon) && (
+                      {isSafeImageSrc(status.badgeIcon) && (
                         <button
                           type="button"
                           onClick={() => handleUpdate(status.id, { badgeIcon: '⚡' }, true)}
@@ -484,9 +534,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         id={`status-name-${status.id}`}
                         name={`status-name-${status.id}`}
                         type="text"
+                        maxLength={FIELD_LIMITS.shortField}
                         value={status.name}
                         onChange={(e) =>
-                          handleUpdate(status.id, { name: e.target.value })
+                          handleUpdate(status.id, { name: sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField) })
                         }
                         onBlur={flushPendingCommits}
                         className="bg-transparent font-bold border-b border-transparent focus:outline-none flex-1"
@@ -517,11 +568,11 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                           type="number"
                           step="0.05"
                           min="0"
-                          max="10"
+                          max="100"
                           value={status.multiplier}
                           onChange={(e) =>
                             handleUpdate(status.id, {
-                              multiplier: Number(e.target.value) || 0,
+                              multiplier: clampFiniteNumber(e.target.value, 0, 100, 0),
                             })
                           }
                           onBlur={flushPendingCommits}
@@ -539,10 +590,11 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                           type="number"
                           step="25"
                           min="0"
+                          max={FIELD_LIMITS.loveAmountMax}
                           value={status.price ?? 0}
                           onChange={(e) =>
                             handleUpdate(status.id, {
-                              price: Math.max(0, Number(e.target.value) || 0),
+                              price: clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.loveAmountMax, 0),
                             })
                           }
                           onBlur={flushPendingCommits}
@@ -607,9 +659,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                       name="borderName"
                       type="text"
                       required
+                      maxLength={FIELD_LIMITS.shortField}
                       placeholder="e.g. Celestial Starlight"
                       value={newBorderName}
-                      onChange={(e) => setNewBorderName(e.target.value)}
+                      onChange={(e) => setNewBorderName(sanitizeLiveInput(e.target.value, FIELD_LIMITS.shortField))}
                       className="w-full border rounded-lg px-3 py-1.5 focus:outline-none"
                       style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                     />
@@ -622,9 +675,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                       name="borderPrice"
                       type="number"
                       min="0"
+                      max={FIELD_LIMITS.loveAmountMax}
                       step="50"
                       value={newBorderPrice}
-                      onChange={(e) => setNewBorderPrice(Number(e.target.value))}
+                      onChange={(e) => setNewBorderPrice(clampFiniteNumber(e.target.value, 0, FIELD_LIMITS.loveAmountMax, 0))}
                       className="w-full border rounded-lg px-3 py-1.5 font-bold focus:outline-none"
                       style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                     />
@@ -637,9 +691,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                         id="new-border-icon"
                         name="borderIcon"
                         type="text"
-                        value={isImageIcon(newBorderIcon) ? '🖼️' : newBorderIcon}
-                        disabled={isImageIcon(newBorderIcon)}
-                        onChange={(e) => setNewBorderIcon(e.target.value)}
+                        maxLength={FIELD_LIMITS.emoticon}
+                        value={isSafeImageSrc(newBorderIcon) ? '🖼️' : newBorderIcon}
+                        disabled={isSafeImageSrc(newBorderIcon)}
+                        onChange={(e) => setNewBorderIcon(sanitizeLiveInput(e.target.value, FIELD_LIMITS.emoticon))}
                         className="w-full border rounded-lg px-2 py-1.5 text-center font-bold focus:outline-none"
                         style={{ backgroundColor: theme.bgColor, borderColor: effectiveBorderColor, color: theme.textColor }}
                       />
@@ -648,17 +703,24 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                           id="new-border-upload-file"
                           name="borderUploadFile"
                           type="file"
-                          accept="image/*"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
                           className="hidden"
                           onChange={async (e) => {
                             const file = e.target.files?.[0];
                             e.target.value = '';
                             if (file) {
+                              setStatusError(null);
                               try {
                                 const resized = await resizeImageToMax(file, 400, 400);
-                                setNewBorderIcon(resized);
-                              } catch (err) {
+                                const safeUrl = sanitizeImageSrc(resized);
+                                if (!safeUrl) {
+                                  setStatusError('Invalid or unsupported image file.');
+                                  return;
+                                }
+                                setNewBorderIcon(safeUrl);
+                              } catch (err: any) {
                                 console.error(err);
+                                setStatusError(err?.message || 'Could not load selected image.');
                               }
                             }
                           }}
@@ -714,10 +776,10 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                       <div className="flex items-center gap-3 min-w-0 flex-1">
                         <span 
                           className="w-8 h-8 rounded-lg flex items-center justify-center text-base border-2 font-bold shrink-0 overflow-hidden"
-                          style={{ borderColor: b.borderColor, backgroundColor: `${b.borderColor}20` }}
+                          style={{ borderColor: sanitizeCssColor(b.borderColor, '#ec4899'), backgroundColor: `${sanitizeCssColor(b.borderColor, '#ec4899')}20` }}
                         >
-                          {isImageIcon(b.icon) ? (
-                            <img src={b.icon} alt={b.name} className="w-full h-full object-cover" />
+                          {isSafeImageSrc(b.icon) ? (
+                            <img src={sanitizeImageSrc(b.icon)} alt={b.name} className="w-full h-full object-cover" />
                           ) : (
                             b.icon
                           )}
@@ -737,6 +799,7 @@ export const StatusManagerModal: React.FC<StatusManagerModalProps> = ({
                             type="number"
                             step="50"
                             min="0"
+                            max={FIELD_LIMITS.loveAmountMax}
                             value={borderPriceDrafts[b.id] ?? b.price}
                             onChange={(e) => handleUpdateBorderPrice(b.id, Number(e.target.value), false)}
                             onBlur={(e) => handleUpdateBorderPrice(b.id, Number(e.target.value), true)}
