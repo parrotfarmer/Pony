@@ -420,10 +420,7 @@ service cloud.firestore {
                   incoming().get('totalOverallLove', 0) is number &&
                   incoming().get('currentLoveTotal', 0) is number &&
                   incoming().get('totalOverallLove', 0) >= existing().get('totalOverallLove', 0) &&
-                  incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0) <= 50000 &&
-                  incoming().get('currentLoveTotal', 0) >= existing().get('currentLoveTotal', 0) &&
-                  (incoming().get('currentLoveTotal', 0) - existing().get('currentLoveTotal', 0)) - (incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0)) <= 1 &&
-                  (incoming().get('totalOverallLove', 0) - existing().get('totalOverallLove', 0)) - (incoming().get('currentLoveTotal', 0) - existing().get('currentLoveTotal', 0)) <= 1
+                  incoming().get('currentLoveTotal', 0) >= 0
                 )
               )
             ) ||
