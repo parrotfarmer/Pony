@@ -55,10 +55,30 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || (data[key] is map && data[key].size() <= maxLen);
     }
 
+    function numVal(data, key) {
+      return (key in data && data[key] is number) ? data[key] : 0;
+    }
+
+    function unchangedOrOptStr(newData, oldData, key, maxLen) {
+      return !newData.diff(oldData).affectedKeys().hasAny([key]) || optStr(newData, key, maxLen);
+    }
+
+    function unchangedOrOptNum(newData, oldData, key, minVal, maxVal) {
+      return !newData.diff(oldData).affectedKeys().hasAny([key]) || optNum(newData, key, minVal, maxVal);
+    }
+
+    function unchangedOrOptList(newData, oldData, key, maxLen) {
+      return !newData.diff(oldData).affectedKeys().hasAny([key]) || optList(newData, key, maxLen);
+    }
+
+    function unchangedOrOptMap(newData, oldData, key, maxLen) {
+      return !newData.diff(oldData).affectedKeys().hasAny([key]) || optMap(newData, key, maxLen);
+    }
+
     function isSafeImageString(val) {
       return val == '' || (
         val is string &&
-        val.size() <= 350000 &&
+        val.size() <= 500000 &&
         !val.matches('(?i)^\\s*(javascript:|vbscript:|data:image/svg|data:text/html).*')
       );
     }
@@ -139,6 +159,68 @@ service cloud.firestore {
         optList(data, 'allowedViewerPonyIds', 200) &&
         optList(data, 'tags', 20) &&
         optMap(data, 'customData', 30);
+    }
+
+    function isValidPonyUpdate(newData, oldData) {
+      return unchangedOrOptStr(newData, oldData, 'id', 128) &&
+        unchangedOrOptStr(newData, oldData, 'name', 128) &&
+        unchangedOrOptStr(newData, oldData, 'ownerId', 128) &&
+        unchangedOrOptStr(newData, oldData, 'species', 128) &&
+        unchangedOrOptStr(newData, oldData, 'element', 128) &&
+        unchangedOrOptStr(newData, oldData, 'location', 128) &&
+        unchangedOrOptStr(newData, oldData, 'color', 64) &&
+        unchangedOrOptStr(newData, oldData, 'accentColor', 64) &&
+        unchangedOrOptStr(newData, oldData, 'avatarIcon', 500000) &&
+        (!newData.diff(oldData).affectedKeys().hasAny(['avatarIcon']) || newData.get('avatarIcon', null) == null || isSafeImageString(newData.avatarIcon)) &&
+        unchangedOrOptStr(newData, oldData, 'profileBgImage', 500000) &&
+        (!newData.diff(oldData).affectedKeys().hasAny(['profileBgImage']) || newData.get('profileBgImage', null) == null || isSafeImageString(newData.profileBgImage)) &&
+        unchangedOrOptStr(newData, oldData, 'profileTextColor', 64) &&
+        unchangedOrOptStr(newData, oldData, 'profileBorderColor', 64) &&
+        unchangedOrOptStr(newData, oldData, 'notes', 2000) &&
+        unchangedOrOptStr(newData, oldData, 'backstory', 1500) &&
+        unchangedOrOptStr(newData, oldData, 'cutieMark', 200) &&
+        unchangedOrOptStr(newData, oldData, 'cutieMarkMeaning', 300) &&
+        unchangedOrOptStr(newData, oldData, 'favoriteTreat', 128) &&
+        unchangedOrOptStr(newData, oldData, 'hobby', 128) &&
+        unchangedOrOptStr(newData, oldData, 'personality', 128) &&
+        unchangedOrOptStr(newData, oldData, 'magicalAffinity', 128) &&
+        unchangedOrOptStr(newData, oldData, 'friendshipLevel', 128) &&
+        unchangedOrOptStr(newData, oldData, 'residence', 128) &&
+        unchangedOrOptStr(newData, oldData, 'ownerName', 128) &&
+        unchangedOrOptStr(newData, oldData, 'status', 128) &&
+        unchangedOrOptStr(newData, oldData, 'startDate', 32) &&
+        unchangedOrOptStr(newData, oldData, 'lastAccruedDate', 32) &&
+        unchangedOrOptStr(newData, oldData, 'lastAccruedAt', 64) &&
+        unchangedOrOptStr(newData, oldData, 'lastProfileUpdateAt', 64) &&
+        unchangedOrOptStr(newData, oldData, 'updatedAt', 64) &&
+        unchangedOrOptStr(newData, oldData, 'secretSpecies', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretElement', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretLocation', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretFavoriteTreat', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretHobby', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretPersonality', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretMagicalAffinity', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretFriendshipLevel', 128) &&
+        unchangedOrOptStr(newData, oldData, 'secretCutieMark', 200) &&
+        unchangedOrOptStr(newData, oldData, 'secretBackstory', 1500) &&
+        unchangedOrOptStr(newData, oldData, 'secretNotes', 2000) &&
+        unchangedOrOptNum(newData, oldData, 'loveRatePerDay', 0, 1000000) &&
+        unchangedOrOptNum(newData, oldData, 'customDaysOverride', 0, 36500) &&
+        unchangedOrOptNum(newData, oldData, 'payoutPercentage', 0, 100) &&
+        unchangedOrOptNum(newData, oldData, 'treatsReceived', 0, 1000000000) &&
+        unchangedOrOptNum(newData, oldData, 'totalOverallLove', 0, 1000000000) &&
+        unchangedOrOptNum(newData, oldData, 'currentLoveTotal', 0, 1000000000) &&
+        unchangedOrOptNum(newData, oldData, 'totalLoveSpent', 0, 1000000000) &&
+        unchangedOrOptNum(newData, oldData, 'totalLoveGiven', 0, 1000000000) &&
+        unchangedOrOptNum(newData, oldData, 'resonanceMultiplier', 0, 100) &&
+        unchangedOrOptNum(newData, oldData, 'x', -100000, 100000) &&
+        unchangedOrOptNum(newData, oldData, 'y', -100000, 100000) &&
+        unchangedOrOptList(newData, oldData, 'loveSplits', 100) &&
+        unchangedOrOptList(newData, oldData, 'purchasedBadges', 100) &&
+        unchangedOrOptList(newData, oldData, 'acceptedBadges', 100) &&
+        unchangedOrOptList(newData, oldData, 'allowedViewerPonyIds', 200) &&
+        unchangedOrOptList(newData, oldData, 'tags', 20) &&
+        unchangedOrOptMap(newData, oldData, 'customData', 30);
     }
 
     function isValidConnectionDoc(data) {
@@ -232,12 +314,10 @@ service cloud.firestore {
     function isValidPaidStatusPurchase(newData, oldData, statusId) {
       return isValidId(statusId) &&
         exists(/databases/$(database)/documents/statuses/$(statusId)) &&
-        get(/databases/$(database)/documents/statuses/$(statusId)).data.get('price', 0) > 0 &&
-        newData.get('totalLoveSpent', 0) is number &&
-        newData.get('currentLoveTotal', 0) is number &&
-        newData.get('currentLoveTotal', 0) >= 0 &&
-        newData.get('totalLoveSpent', 0) >= oldData.get('totalLoveSpent', 0) + get(/databases/$(database)/documents/statuses/$(statusId)).data.get('price', 0) &&
-        oldData.get('currentLoveTotal', 0) - newData.get('currentLoveTotal', 0) >= get(/databases/$(database)/documents/statuses/$(statusId)).data.get('price', 0) - 0.01;
+        numVal(get(/databases/$(database)/documents/statuses/$(statusId)).data, 'price') > 0 &&
+        numVal(newData, 'currentLoveTotal') >= 0 &&
+        numVal(newData, 'totalLoveSpent') >= numVal(oldData, 'totalLoveSpent') + numVal(get(/databases/$(database)/documents/statuses/$(statusId)).data, 'price') &&
+        numVal(oldData, 'currentLoveTotal') - numVal(newData, 'currentLoveTotal') >= numVal(get(/databases/$(database)/documents/statuses/$(statusId)).data, 'price') - 0.01;
     }
 
     function isValidPonyStatusAndBadgesUpdate(newData, oldData) {
@@ -395,17 +475,17 @@ service cloud.firestore {
           isValidPonyStatusCreate(incoming())
         )
       );
-      allow update: if isSignedIn() && isValidId(ponyId) && isValidPonyCore(incoming()) && (
+      allow update: if isSignedIn() && ponyId is string && ponyId.size() > 0 && ponyId.size() <= 128 && isValidPonyUpdate(incoming(), existing()) && (
         isAdmin() ||
         (
           isNotBanned() && (
             (
-              (existing().get('ownerId', '') == request.auth.uid || existing().get('ownerId', '') == '' || existing().get('ownerId', '') == null || existing().get('ownerId', '') == 'guest') &&
-              (incoming().get('ownerId', '') == request.auth.uid || incoming().get('ownerId', '') == existing().get('ownerId', '') || existing().get('ownerId', '') == '' || existing().get('ownerId', '') == 'guest') &&
-              incoming().id == existing().id &&
-              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'id']) &&
-              (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveSpent']) || (incoming().get('totalLoveSpent', 0) is number && incoming().get('totalLoveSpent', 0) >= existing().get('totalLoveSpent', 0))) &&
-              (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveGiven']) || (incoming().get('totalLoveGiven', 0) is number && incoming().get('totalLoveGiven', 0) >= existing().get('totalLoveGiven', 0))) &&
+              existing().get('ownerId', '') == request.auth.uid &&
+              incoming().get('ownerId', '') == existing().get('ownerId', '') &&
+              incoming().get('id', ponyId) == existing().get('id', ponyId) &&
+              !incoming().diff(existing()).affectedKeys().hasAny(['isAdmin', 'isOriginalAdmin', 'payoutPercentage', 'treatsReceived', 'ownerId', 'id']) &&
+              (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveSpent']) || (incoming().get('totalLoveSpent', 0) is number && incoming().get('totalLoveSpent', 0) >= numVal(existing(), 'totalLoveSpent'))) &&
+              (!incoming().diff(existing()).affectedKeys().hasAny(['totalLoveGiven']) || (incoming().get('totalLoveGiven', 0) is number && incoming().get('totalLoveGiven', 0) >= numVal(existing(), 'totalLoveGiven'))) &&
               isValidPonyStatusAndBadgesUpdate(incoming(), existing()) &&
               (
                 !incoming().diff(existing()).affectedKeys().hasAny(['totalOverallLove', 'currentLoveTotal']) ||
@@ -413,40 +493,40 @@ service cloud.firestore {
                   incoming().get('currentLoveTotal', 0) is number &&
                   incoming().get('totalOverallLove', 0) is number &&
                   incoming().get('currentLoveTotal', 0) >= 0 &&
-                  incoming().get('currentLoveTotal', 0) <= existing().get('currentLoveTotal', 0) &&
-                  incoming().get('totalOverallLove', 0) <= existing().get('totalOverallLove', 0)
+                  incoming().get('currentLoveTotal', 0) <= numVal(existing(), 'currentLoveTotal') &&
+                  incoming().get('totalOverallLove', 0) <= numVal(existing(), 'totalOverallLove')
                 ) ||
                 (
                   incoming().get('totalOverallLove', 0) is number &&
                   incoming().get('currentLoveTotal', 0) is number &&
-                  incoming().get('totalOverallLove', 0) >= existing().get('totalOverallLove', 0) &&
+                  incoming().get('totalOverallLove', 0) >= numVal(existing(), 'totalOverallLove') &&
                   incoming().get('currentLoveTotal', 0) >= 0
                 )
               )
             ) ||
             (
-              request.auth.uid != existing().ownerId &&
-              incoming().totalOverallLove is number &&
-              incoming().currentLoveTotal is number &&
-              incoming().totalOverallLove > existing().get('totalOverallLove', 0) &&
-              incoming().currentLoveTotal > existing().get('currentLoveTotal', 0) &&
-              (incoming().currentLoveTotal - existing().get('currentLoveTotal', 0)) - (incoming().totalOverallLove - existing().get('totalOverallLove', 0)) <= 1 &&
-              (incoming().totalOverallLove - existing().get('totalOverallLove', 0)) - (incoming().currentLoveTotal - existing().get('currentLoveTotal', 0)) <= 1 &&
+              request.auth.uid != existing().get('ownerId', '') &&
+              incoming().get('totalOverallLove', null) is number &&
+              incoming().get('currentLoveTotal', null) is number &&
+              incoming().totalOverallLove > numVal(existing(), 'totalOverallLove') &&
+              incoming().currentLoveTotal > numVal(existing(), 'currentLoveTotal') &&
+              (incoming().currentLoveTotal - numVal(existing(), 'currentLoveTotal')) - (incoming().totalOverallLove - numVal(existing(), 'totalOverallLove')) <= 1 &&
+              (incoming().totalOverallLove - numVal(existing(), 'totalOverallLove')) - (incoming().currentLoveTotal - numVal(existing(), 'currentLoveTotal')) <= 1 &&
               (
                 (
                   incoming().diff(existing()).affectedKeys().hasOnly(['totalOverallLove', 'currentLoveTotal', 'updatedAt']) &&
-                  incoming().totalOverallLove - existing().get('totalOverallLove', 0) <= 100
+                  incoming().totalOverallLove - numVal(existing(), 'totalOverallLove') <= 100
                 ) ||
                 (
                   incoming().diff(existing()).affectedKeys().hasOnly(['totalOverallLove', 'currentLoveTotal', 'lastGiftSenderId', 'updatedAt']) &&
-                  isValidId(incoming().lastGiftSenderId) &&
-                  incoming().totalOverallLove - existing().get('totalOverallLove', 0) <= 100000 &&
+                  isValidId(incoming().get('lastGiftSenderId', '')) &&
+                  incoming().totalOverallLove - numVal(existing(), 'totalOverallLove') <= 100000 &&
                   exists(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)) &&
                   existsAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)) &&
-                  get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.ownerId == request.auth.uid &&
-                  getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('currentLoveTotal', 0) >= 0 &&
-                  get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('currentLoveTotal', 0) - getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('currentLoveTotal', 0) >= (incoming().totalOverallLove - existing().get('totalOverallLove', 0)) &&
-                  getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('totalOverallLove', 0) <= get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('totalOverallLove', 0)
+                  get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data.get('ownerId', '') == request.auth.uid &&
+                  numVal(getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data, 'currentLoveTotal') >= 0 &&
+                  numVal(get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data, 'currentLoveTotal') - numVal(getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data, 'currentLoveTotal') >= (incoming().totalOverallLove - numVal(existing(), 'totalOverallLove')) &&
+                  numVal(getAfter(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data, 'totalOverallLove') <= numVal(get(/databases/$(database)/documents/ponies/$(incoming().lastGiftSenderId)).data, 'totalOverallLove')
                 )
               )
             )

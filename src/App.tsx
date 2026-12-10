@@ -584,7 +584,7 @@ export default function App() {
 
   const persistAccruedBalancesToFirestore = useCallback(
     async (ponyList: PonyNode[], forceImmediate = false): Promise<number> => {
-      if (!user || !db) return 0;
+      if (!user || !db || authLoading || auth.currentUser?.uid !== user.uid) return 0;
       const nowMs = Date.now();
       const minGapMs = forceImmediate ? 10000 : 300000;
       if (nowMs - lastPeriodicPersistAtRef.current < minGapMs) {
@@ -594,22 +594,19 @@ export default function App() {
       const updates: PonyNode[] = [];
       for (let i = 0; i < ponyList.length; i++) {
         const p = ponyList[i];
+        if (!p.id || p.id.length > 128) continue;
         const rawDoc = rawFirestorePoniesMapRef.current.get(p.id);
-        const owner = rawDoc?.ownerId || p.ownerId || '';
-        const canWrite = authIsAdmin || !owner || owner === 'guest' || owner === user.uid;
+        if (!rawDoc) continue;
+        const canWrite = authIsAdmin || rawDoc.ownerId === user.uid;
         if (!canWrite) continue;
-        if (rawDoc && rawDoc.ownerId && rawDoc.ownerId !== user.uid && !authIsAdmin && rawDoc.ownerId !== 'guest') {
-          continue;
-        }
 
-        const currOverall = p.totalOverallLove ?? 0;
-        const currCurrent = p.currentLoveTotal ?? 0;
+        const currOverall = Number.isFinite(p.totalOverallLove) ? Math.max(0, Math.min(1000000000, p.totalOverallLove!)) : 0;
+        const currCurrent = Number.isFinite(p.currentLoveTotal) ? Math.max(0, Math.min(1000000000, p.currentLoveTotal!)) : 0;
         const currAccruedAt = p.lastAccruedAt || '';
         const prevPersisted = lastPersistedAccrualRef.current.get(p.id);
 
         if (!prevPersisted) {
           const needsInitialWrite =
-            !rawDoc ||
             !rawDoc.lastAccruedAt ||
             Math.abs(currOverall - (rawDoc.totalOverallLove ?? 0)) >= 0.01 ||
             Math.abs(currCurrent - (rawDoc.currentLoveTotal ?? 0)) >= 0.01;
@@ -619,7 +616,11 @@ export default function App() {
         } else {
           const deltaOverall = Math.abs(currOverall - prevPersisted.totalOverallLove);
           const deltaCurrent = Math.abs(currCurrent - prevPersisted.currentLoveTotal);
-          if (deltaOverall >= 0.5 || deltaCurrent >= 0.5 || (forceImmediate && currAccruedAt !== prevPersisted.lastAccruedAt && (deltaOverall >= 0.1 || deltaCurrent >= 0.1))) {
+          if (
+            deltaOverall >= 0.5 ||
+            deltaCurrent >= 0.5 ||
+            (forceImmediate && currAccruedAt !== prevPersisted.lastAccruedAt && (deltaOverall >= 0.1 || deltaCurrent >= 0.1))
+          ) {
             updates.push(p);
           }
         }
@@ -629,34 +630,44 @@ export default function App() {
       lastPeriodicPersistAtRef.current = nowMs;
 
       const nowIso = new Date(nowMs).toISOString();
-      const batch = writeBatch(db);
-      updates.forEach((p) => {
-        const rawDoc = rawFirestorePoniesMapRef.current.get(p.id);
-        const resolvedOwner = rawDoc?.ownerId && rawDoc.ownerId !== 'guest' ? rawDoc.ownerId : (p.ownerId && p.ownerId !== 'guest' ? p.ownerId : user.uid);
-        const payload = stripUndefined({
-          ownerId: resolvedOwner,
-          totalOverallLove: p.totalOverallLove ?? 0,
-          currentLoveTotal: p.currentLoveTotal ?? 0,
-          lastAccruedDate: p.lastAccruedDate || nowIso.split('T')[0],
-          lastAccruedAt: p.lastAccruedAt || nowIso,
-          updatedAt: nowIso,
-        });
-        batch.set(doc(db, 'ponies', p.id), payload, { merge: true });
-        lastPersistedAccrualRef.current.set(p.id, {
-          totalOverallLove: p.totalOverallLove ?? 0,
-          currentLoveTotal: p.currentLoveTotal ?? 0,
-          lastAccruedAt: p.lastAccruedAt || nowIso,
-        });
-      });
+      const todayIso = nowIso.split('T')[0];
+      const MAX_BATCH_OPS = 400;
+      let committedCount = 0;
 
-      try {
-        await batch.commit();
-      } catch {
-        // Suppress background batch sync permission warnings for shared records
+      for (let start = 0; start < updates.length; start += MAX_BATCH_OPS) {
+        const chunk = updates.slice(start, start + MAX_BATCH_OPS);
+        const batch = writeBatch(db);
+        chunk.forEach((p) => {
+          const totalOverall = Number.isFinite(p.totalOverallLove) ? Math.max(0, Math.min(1000000000, p.totalOverallLove!)) : 0;
+          const currentLove = Number.isFinite(p.currentLoveTotal) ? Math.max(0, Math.min(1000000000, p.currentLoveTotal!)) : 0;
+          const payload = stripUndefined({
+            totalOverallLove: totalOverall,
+            currentLoveTotal: currentLove,
+            lastAccruedDate: sanitizeDateString(p.lastAccruedDate, todayIso),
+            lastAccruedAt: p.lastAccruedAt || nowIso,
+            updatedAt: nowIso,
+          });
+          batch.set(doc(db, 'ponies', p.id), payload, { merge: true });
+        });
+
+        try {
+          await batch.commit();
+          chunk.forEach((p) => {
+            lastPersistedAccrualRef.current.set(p.id, {
+              totalOverallLove: p.totalOverallLove ?? 0,
+              currentLoveTotal: p.currentLoveTotal ?? 0,
+              lastAccruedAt: p.lastAccruedAt || nowIso,
+            });
+          });
+          committedCount += chunk.length;
+        } catch (err) {
+          console.warn('Firestore accrual batch sync warning:', err);
+          break;
+        }
       }
-      return updates.length;
+      return committedCount;
     },
-    [user, authIsAdmin]
+    [user, authLoading, authIsAdmin]
   );
 
   const runTimeBasedAccrual = useCallback(
